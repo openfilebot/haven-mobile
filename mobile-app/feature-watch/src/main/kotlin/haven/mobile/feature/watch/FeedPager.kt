@@ -386,6 +386,10 @@ fun FeedPager(
                 playQueue = playQueue,
                 viewModel = viewModel,
                 onClose = { detailsItem = null },
+                onBuyToUnlock = { item ->
+                    detailsItem = null
+                    onTrade(item)
+                },
                 followedOwners = followedOwners,
             )
         }
@@ -1989,6 +1993,7 @@ private fun FeedDetailsSheet(
     playQueue: List<QueueTrack>,
     viewModel: WatchViewModel,
     onClose: () -> Unit,
+    onBuyToUnlock: ((MediaItem) -> Unit)? = null,
     followedOwners: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
@@ -2052,6 +2057,15 @@ private fun FeedDetailsSheet(
                 walletAddress = walletAddress,
                 onUnlock = { viewModel.unlock(media) },
                 onCancel = onClose,
+                // The feed sheet used to strand non-holders here: signing
+                // can't open it and there was no path to get the token.
+                onBuyToUnlock = if (onBuyToUnlock != null &&
+                    media.gate?.tokenAddress?.startsWith("0x") == true
+                ) {
+                    ({ onBuyToUnlock(media) })
+                } else {
+                    null
+                },
             )
         }
 
