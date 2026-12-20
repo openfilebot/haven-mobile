@@ -52,7 +52,6 @@ import haven.mobile.core.design.component.ARTWORK_THUMB_TARGET_PX
 import haven.mobile.core.design.component.MediaKindGlyph
 import haven.mobile.core.design.component.decodeArtworkBytes
 import haven.mobile.core.design.component.decodeArtworkFile
-import haven.mobile.core.design.component.label
 import haven.mobile.core.design.component.notifyArtworkUpdated
 import haven.mobile.core.domain.artworkFileFor
 import haven.mobile.core.domain.writeArtworkAtomically
@@ -155,19 +154,23 @@ fun MiniPlayerBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = miniPlayerSubtitle(
-                            kindLabel = artistLabel ?: track.kind.label(),
-                            playbackSpeed = playbackSpeed,
-                            sleepRemainingMinutes = sleepDeadlineMs?.let {
-                                sleepRemainingMinutes(it, System.currentTimeMillis())
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // No caption at defaults: title + cover already carry
+                    // the bar. Artist/speed/sleep earn the second line.
+                    miniPlayerCaption(
+                        artistLabel = artistLabel,
+                        playbackSpeed = playbackSpeed,
+                        sleepRemainingMinutes = sleepDeadlineMs?.let {
+                            sleepRemainingMinutes(it, System.currentTimeMillis())
+                        },
+                    )?.let { caption ->
+                        Text(
+                            text = caption,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Spacer(Modifier.width(HavenSpacing.sm))
                 // Nested tap target: consumed here, so it never bubbles up into the expand tap.

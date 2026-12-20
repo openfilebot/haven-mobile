@@ -32,6 +32,15 @@ class NowPlayingTest {
     }
 
     @Test
+    fun `rendered caption is absent at defaults without an artist`() {
+        assertNull(miniPlayerCaption(null, 1f, null))
+        assertNull(miniPlayerCaption("  ", 1f, null))
+        assertEquals("Nova", miniPlayerCaption("Nova", 1f, null))
+        assertEquals("1.5× · sleep 5m", miniPlayerCaption(null, 1.5f, 5))
+        assertEquals("Nova · sleep 5m", miniPlayerCaption("Nova", 1f, 5))
+    }
+
+    @Test
     fun `no track means no bar`() {
         assertFalse(shouldShowMiniPlayer(null, "library"))
         assertFalse(shouldShowMiniPlayer(null, null))

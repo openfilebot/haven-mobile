@@ -91,6 +91,28 @@ fun miniPlayerSubtitle(
     }
 }
 
+/**
+ * What the mini bar actually renders under the title: the artist when
+ * known, plus non-default speed/sleep. Null when there is nothing to
+ * add — at defaults with no artist the bar is title-only rather than
+ * repeating the media kind the artwork already states. Pure/tested.
+ */
+fun miniPlayerCaption(
+    artistLabel: String?,
+    playbackSpeed: Float,
+    sleepRemainingMinutes: Int?,
+): String? {
+    val parts = mutableListOf<String>()
+    artistLabel?.takeIf { it.isNotBlank() }?.let { parts += it }
+    if (kotlin.math.abs(playbackSpeed - 1f) > 0.001f) {
+        parts += formatPlaybackSpeed(playbackSpeed)
+    }
+    if (sleepRemainingMinutes != null) {
+        parts += "sleep ${sleepRemainingMinutes}m"
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
 private const val WATCH_ROUTE_PREFIX = "watch/"
 
 /** The library route pattern is also the full-screen feed; its pages carry their own player. */
