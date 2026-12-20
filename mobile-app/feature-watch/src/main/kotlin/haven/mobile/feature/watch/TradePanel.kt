@@ -152,6 +152,11 @@ fun TradePanel(
     val outSymbol = if (isBuy) tokenSymbol else "ETH"
     val outDecimals = if (isBuy) tokenDecimals else 18
     val insufficient = spendBalance != null && amount != null && amount > spendBalance
+    // A buy that spends every wei fails at broadcast: the swap's gas is
+    // paid from the same native balance. Distinct from insufficient so
+    // the copy can say "leave gas" instead of "get more (of the same)".
+    val leavesNoGas = isBuy && spendBalance != null && amount != null &&
+        amount <= spendBalance && !buyLeavesGas(spendBalance, amount)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -264,6 +269,12 @@ fun TradePanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            leavesNoGas -> Text(
+                text = "That spends your whole balance — the swap still needs gas from it. " +
+                    "Use Max (it keeps ${HavenTrade.formatAmount(DepositGuide.GAS_RESERVE_WEI, 18)} ETH back) or lower the amount.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
             insufficient -> Text(
                 text = "Not enough on ${chain.label} yet. Send ETH (or switch chain above) — your balance refreshes automatically here, no need to leave.",
                 style = MaterialTheme.typography.bodySmall,
@@ -342,7 +353,7 @@ fun TradePanel(
                 }
             },
             enabled = amount != null && quote != null && quoteState == QuoteFreshness.State.FRESH &&
-                !insufficient && !busy && !quoting,
+                !insufficient && !leavesNoGas && !busy && !quoting,
             modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
         ) {
             if (busy) {
@@ -412,6 +423,10 @@ internal fun friendlyTradeError(throwable: Throwable): String {
         else -> "The swap couldn't go through. Check your balance and connection, then try again."
     }
 }
+
+/** True when buying [amountIn] from [balance] still leaves the gas reserve. Pure. */
+fun buyLeavesGas(balance: java.math.BigInteger, amountIn: java.math.BigInteger): Boolean =
+    balance - amountIn >= DepositGuide.GAS_RESERVE_WEI
 
 /**
  * How long a quote may be acted on. Prices move while the reader reads:
