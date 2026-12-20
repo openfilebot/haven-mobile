@@ -147,6 +147,20 @@ class DepositGuideTest {
     }
 
     @Test
+    fun `network step proves liveness with block height`() {
+        val result = eval(
+            DepositSnapshot(
+                nativeWei = BigInteger.ZERO,
+                tokenUnits = BigInteger.ZERO,
+                blockNumber = BigInteger("123456"),
+            ),
+        )
+        assertTrue(
+            result.steps.first { it.id == DepositStepId.NETWORK }.detail.contains("123456"),
+        )
+    }
+
+    @Test
     fun `deposit rpc errors read as next steps`() {
         assertTrue(friendlyDepositRpcError(java.net.UnknownHostException("dns")).contains("connection"))
         assertTrue(friendlyDepositRpcError(java.io.IOException("timeout")).contains("keep checking"))

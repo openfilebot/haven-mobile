@@ -116,6 +116,7 @@ fun DepositOnboardingPanel(
                         tokenUnits = token,
                         tokenDecimals = decimals,
                         tokenSymbol = symbol,
+                        blockNumber = runCatching { HavenTrade.latestBlock(chain) }.getOrNull(),
                     )
                 }
                 result.onSuccess {

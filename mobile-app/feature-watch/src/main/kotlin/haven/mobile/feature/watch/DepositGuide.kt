@@ -30,6 +30,8 @@ data class DepositSnapshot(
     val tokenDecimals: Int = 18,
     val tokenSymbol: String = "tokens",
     val rpcError: String? = null,
+    /** Chain height at read time: proves the watcher is live, not stale. */
+    val blockNumber: BigInteger? = null,
 )
 
 /** What the checklist concluded from a [DepositSnapshot]. Pure. */
@@ -103,7 +105,9 @@ object DepositGuide {
             detail = when {
                 snapshot.rpcError != null -> "Can't reach ${chain.label} right now — deposits on other networks won't show here."
                 native == null -> "Checking ${chain.label}…"
-                else -> "Watching this address on ${chain.label}. Funds sent on another network won't appear."
+                else -> "Watching this address on ${chain.label}" +
+                    (snapshot.blockNumber?.let { " (block $it)" } ?: "") +
+                    ". Funds sent on another network won't appear."
             },
             done = native != null,
             active = native == null && snapshot.rpcError == null,

@@ -27,8 +27,19 @@ import java.util.concurrent.TimeUnit
 class OkHttpEthRpc(
     private val url: String,
     private val http: OkHttpClient = sharedClient,
+    /** Fallback endpoints tried in order when [url] fails. */
+    private val fallbackUrls: List<String> = emptyList(),
 ) : EthRpc {
     private var requestId = 0L
+    private val endpointCursor = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** All endpoints in the order this call should try them (rotating start). */
+    internal fun endpointsInOrder(): List<String> {
+        val all = (listOf(url) + fallbackUrls).distinct()
+        if (all.size == 1) return all
+        val start = Math.floorMod(endpointCursor.getAndIncrement(), all.size)
+        return all.drop(start) + all.take(start)
+    }
 
     override fun ethCall(to: String, data: String, blockTag: BlockTag): String {
         val params = JSONArray()
@@ -80,6 +91,22 @@ class OkHttpEthRpc(
     }
 
     private fun rpc(method: String, params: JSONArray): Any? {
+        var lastFailure: Exception? = null
+        for (endpoint in endpointsInOrder()) {
+            try {
+                return rpcOnce(endpoint, method, params)
+            } catch (e: RpcRevertedException) {
+                // A revert is the chain's answer, not an endpoint failure:
+                // rotating would only ask another node the same question.
+                throw e
+            } catch (e: Exception) {
+                lastFailure = e
+            }
+        }
+        throw lastFailure ?: RpcException("JSON-RPC $method failed on every endpoint")
+    }
+
+    private fun rpcOnce(endpoint: String, method: String, params: JSONArray): Any? {
         val id = synchronized(this) { ++requestId }
         val body = JSONObject()
             .put("jsonrpc", "2.0")
@@ -88,7 +115,7 @@ class OkHttpEthRpc(
             .put("params", params)
             .toString()
             .toRequestBody(jsonMedia)
-        val request = Request.Builder().url(url).post(body).build()
+        val request = Request.Builder().url(endpoint).post(body).build()
         val text = http.newCall(request).execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw RpcException("JSON-RPC $method HTTP ${resp.code}: ${resp.message}")

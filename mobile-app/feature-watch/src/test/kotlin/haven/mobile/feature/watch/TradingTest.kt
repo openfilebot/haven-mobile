@@ -70,6 +70,19 @@ class TradingTest {
     }
 
     @Test
+    fun `every chain has a fallback rpc and rotation covers all endpoints`() {
+        HavenChain.entries.forEach { chain ->
+            val urls = TradingChains.rpcUrls(chain)
+            assertTrue(urls.size >= 2, "$chain needs a fallback RPC")
+            assertEquals(urls.first(), TradingChains.rpcUrl(chain))
+            assertEquals(urls.size, urls.distinct().size)
+        }
+        val rpc = OkHttpEthRpc("https://a.example", fallbackUrls = listOf("https://b.example"))
+        val seen = (1..4).map { rpc.endpointsInOrder().first() }.toSet()
+        assertEquals(setOf("https://a.example", "https://b.example"), seen)
+    }
+
+    @Test
     fun `parseAmount scales and validates`() {
         assertEquals(BigInteger("1500000000000000000"), HavenTrade.parseAmount("1.5", 18))
         assertEquals(BigInteger("1500000"), HavenTrade.parseAmount("1,5", 6))

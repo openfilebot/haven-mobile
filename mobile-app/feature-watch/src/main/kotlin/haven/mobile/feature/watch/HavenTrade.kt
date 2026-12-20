@@ -53,7 +53,20 @@ object HavenTrade {
     private val discoveredPools = ConcurrentHashMap<Pair<HavenChain, String>, PoolKey>()
 
     fun rpc(chain: HavenChain): OkHttpEthRpc =
-        rpcs.getOrPut(chain) { OkHttpEthRpc(TradingChains.rpcUrl(chain)) }
+        rpcs.getOrPut(chain) {
+            val urls = TradingChains.rpcUrls(chain)
+            OkHttpEthRpc(urls.first(), fallbackUrls = urls.drop(1))
+        }
+
+    /** Latest block height, or null if every RPC failed. Liveness proof for watchers. */
+    suspend fun latestBlock(chain: HavenChain): BigInteger? =
+        withContext(Dispatchers.IO) {
+            val raw = rpc(chain).rawCall(
+                "eth_blockNumber",
+                org.json.JSONArray(),
+            ) as? String ?: return@withContext null
+            runCatching { BigInteger(raw.removePrefix("0x"), 16) }.getOrNull()
+        }
 
     fun provider(chain: HavenChain): UniswapSdkProvider =
         providers.getOrPut(chain) {

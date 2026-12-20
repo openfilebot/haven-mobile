@@ -41,11 +41,34 @@ object TradingChains {
         (listOf(DEFAULT) + preference).filter { it in enabledChains || it == DEFAULT }.distinct()
 
     /** First public RPC per chain (matches the SDK's built-in lists). */
-    fun rpcUrl(chain: HavenChain): String = when (chain) {
-        HavenChain.ETH_MAINNET -> "https://ethereum-rpc.publicnode.com"
-        HavenChain.BASE_MAINNET -> "https://base-rpc.publicnode.com"
-        HavenChain.ARBITRUM_ONE -> "https://arbitrum-rpc.publicnode.com"
-        HavenChain.OPTIMISM_MAINNET -> "https://optimism-rpc.publicnode.com"
-        HavenChain.ETH_SEPOLIA -> "https://ethereum-sepolia-rpc.publicnode.com"
+    fun rpcUrl(chain: HavenChain): String = rpcUrls(chain).first()
+
+    /**
+     * Public RPCs per chain, best first. More than one matters: a single
+     * public endpoint rate-limits or dies and every balance/quote read in
+     * Trade and the deposit guide fails with it. Callers rotate on failure
+     * (see OkHttpEthRpc) instead of surfacing one endpoint's bad day.
+     */
+    fun rpcUrls(chain: HavenChain): List<String> = when (chain) {
+        HavenChain.ETH_MAINNET -> listOf(
+            "https://ethereum-rpc.publicnode.com",
+            "https://eth.llamarpc.com",
+        )
+        HavenChain.BASE_MAINNET -> listOf(
+            "https://base-rpc.publicnode.com",
+            "https://mainnet.base.org",
+        )
+        HavenChain.ARBITRUM_ONE -> listOf(
+            "https://arbitrum-rpc.publicnode.com",
+            "https://arb1.arbitrum.io/rpc",
+        )
+        HavenChain.OPTIMISM_MAINNET -> listOf(
+            "https://optimism-rpc.publicnode.com",
+            "https://mainnet.optimism.io",
+        )
+        HavenChain.ETH_SEPOLIA -> listOf(
+            "https://ethereum-sepolia-rpc.publicnode.com",
+            "https://rpc.sepolia.org",
+        )
     }
 }
