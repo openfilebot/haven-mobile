@@ -372,8 +372,21 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
     var unlockAlreadySatisfied by remember { mutableStateOf(false) }
 
     // Watch -> Trade handoff: pre-select the token and the unlock requirement.
+    // The handoff keys are NOT consumed on read: a deposit sends the reader
+    // into a wallet app, Android may kill this process while they are there,
+    // and the saved-state handle is the only part of this screen that
+    // survives that. Keeping them re-selects the unlock token on recreation;
+    // they are cleared when the reader picks a token themselves or the
+    // unlock completes (see clearPreselect calls below).
     val tradeEntry by navController.currentBackStackEntryAsState()
     val tradeHandle = tradeEntry?.savedStateHandle
+    val clearPreselect: () -> Unit = {
+        listOf(
+            TRADE_PRESELECT_TOKEN_KEY, TRADE_PRESELECT_CHAIN_KEY, TRADE_PRESELECT_REQUIRED_KEY,
+            TRADE_PRESELECT_TITLE_KEY, TRADE_PRESELECT_GATE_TYPE_KEY, TRADE_PRESELECT_STANDARD_KEY,
+            TRADE_PRESELECT_ITEM_KEY,
+        ).forEach { tradeHandle?.remove<Any?>(it) }
+    }
     val preselectToken by remember(tradeHandle) {
         tradeHandle?.getStateFlow<String?>(TRADE_PRESELECT_TOKEN_KEY, null) ?: MutableStateFlow<String?>(null)
     }.collectAsState()
@@ -398,11 +411,8 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                 label = tradeHandle.get<String?>(TRADE_PRESELECT_TITLE_KEY),
                 source = "Unlock",
             )
-            listOf(
-                TRADE_PRESELECT_TOKEN_KEY, TRADE_PRESELECT_CHAIN_KEY, TRADE_PRESELECT_REQUIRED_KEY,
-                TRADE_PRESELECT_TITLE_KEY, TRADE_PRESELECT_GATE_TYPE_KEY, TRADE_PRESELECT_STANDARD_KEY,
-                TRADE_PRESELECT_ITEM_KEY,
-            ).forEach { tradeHandle.remove<Any?>(it) }
+            // Keys stay (see above): recreation after process death replays
+            // this selection instead of stranding the half-funded unlock.
         }
     }
 
@@ -537,6 +547,8 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
             OutlinedButton(
                 onClick = {
                     extractTokenAddress(manualAddress)?.let { found ->
+                        clearPreselect()
+                        unlockRequirement = null
                         selected = TradeToken(
                             address = found,
                             chain = activeChain,
@@ -576,7 +588,11 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selected = token }
+                            .clickable {
+                                clearPreselect()
+                                unlockRequirement = null
+                                selected = token
+                            }
                             .padding(vertical = HavenSpacing.sm),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -708,6 +724,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                     // Already holds enough: no deposit guide, go straight back.
                     Button(
                         onClick = {
+                            clearPreselect()
                             navController.navigate("watch/${unlockRequirement!!.itemId}") {
                                 launchSingleTop = true
                             }
@@ -739,6 +756,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                         modifier = Modifier.fillMaxWidth(),
                         onTraded = {
                             val backToItem = unlockRequirement?.itemId
+                            clearPreselect()
                             if (backToItem != null) {
                                 navController.navigate("watch/$backToItem") { launchSingleTop = true }
                             } else {
