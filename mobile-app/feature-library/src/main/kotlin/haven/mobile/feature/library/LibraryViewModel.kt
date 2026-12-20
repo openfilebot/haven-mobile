@@ -196,6 +196,11 @@ class LibraryViewModel @Inject constructor(
     private val hideSeenInFeed: StateFlow<Boolean> = settingsRepository.hideSeenInFeed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
+    /** True when the active identity is this device's own (empty, silent-signing) key. */
+    val isDeviceIdentity: StateFlow<Boolean> = walletSession.activeIdentity
+        .map { it?.connector == haven.mobile.core.wallet.WalletSessionImpl.DEVICE_CONNECTOR }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
     /** Networks enabled in Settings; trading chain resolution follows these (Arbitrum default). */
     val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())

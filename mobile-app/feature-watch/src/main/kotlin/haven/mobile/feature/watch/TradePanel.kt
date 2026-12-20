@@ -111,6 +111,20 @@ fun TradePanel(
         }
     }
 
+    // Empty/insufficient for this buy: keep re-reading the balance so a
+    // deposit the reader just sent appears without leaving the panel.
+    LaunchedEffect(tokenAddress, chain, isBuy, address) {
+        while (true) {
+            kotlinx.coroutines.delay(5_000)
+            val bal = spendBalance
+            val amt = HavenTrade.parseAmount(amountText, if (isBuy) 18 else tokenDecimals)
+            val needsFunds = isBuy && (bal == null || bal == java.math.BigInteger.ZERO ||
+                (amt != null && amt > bal))
+            if (!needsFunds) break
+            balanceTick++
+        }
+    }
+
     val selectable = TradingChains.selectableChains(enabledChains)
     val spendDecimals = if (isBuy) 18 else tokenDecimals
     val outSymbol = if (isBuy) tokenSymbol else "ETH"
@@ -174,6 +188,52 @@ fun TradePanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Row {
+                listOf(25, 50, 75, 100).forEach { pct ->
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            val usable = if (isBuy) {
+                                (balance - DepositGuide.GAS_RESERVE_WEI).coerceAtLeast(java.math.BigInteger.ZERO)
+                            } else {
+                                balance
+                            }
+                            val part = usable * java.math.BigInteger.valueOf(pct.toLong()) /
+                                java.math.BigInteger.valueOf(100)
+                            amountText = HavenTrade.formatAmount(part, spendDecimals)
+                        },
+                        label = { Text(if (pct == 100) "Max" else "$pct%") },
+                    )
+                    Spacer(Modifier.width(HavenSpacing.xs))
+                }
+            }
+            if (isBuy) {
+                Text(
+                    text = "Max keeps ${HavenTrade.formatAmount(DepositGuide.GAS_RESERVE_WEI, 18)} ETH back for gas.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (isBuy && balance == java.math.BigInteger.ZERO) {
+                Spacer(Modifier.height(HavenSpacing.sm))
+                Text(
+                    text = "This wallet is empty on ${chain.label}. Send ETH to it — we're checking every few seconds and the quote will light up when it lands:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(HavenSpacing.sm))
+                DepositQrCode(
+                    payload = DepositGuide.paymentUri(address, chain, DepositPath.BASE_ASSET, null, null),
+                    contentDescription = "QR code for depositing ETH to $address on ${chain.label}",
+                )
+                Spacer(Modifier.height(HavenSpacing.xs))
+                Text(
+                    text = address,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Spacer(Modifier.height(HavenSpacing.sm))
         when {
@@ -183,7 +243,7 @@ fun TradePanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             insufficient -> Text(
-                text = "Insufficient ${chain.label} balance — fund this wallet on ${chain.label} (or switch chain above) and try again.",
+                text = "Not enough on ${chain.label} yet. Send ETH (or switch chain above) — your balance refreshes automatically here, no need to leave.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )

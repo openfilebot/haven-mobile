@@ -76,6 +76,7 @@ import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
 import haven.mobile.feature.identity.IdentityViewModel
+import haven.mobile.feature.watch.DepositOnboardingPanel
 import haven.mobile.feature.watch.FeedPager
 import haven.mobile.feature.watch.TradePanel
 import kotlinx.coroutines.delay
@@ -131,6 +132,7 @@ fun LibraryScreen(
     val batchPackState by viewModel.batchPackState.collectAsState()
     val walletAddress by viewModel.walletAddress.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
+    val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
     var tradeItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -598,7 +600,27 @@ fun LibraryScreen(
                                     maxLines = 1,
                                 )
                                 Spacer(Modifier.height(HavenSpacing.md))
-                                if (walletAddress != null) {
+                                if (walletAddress != null && isDeviceIdentity) {
+                                    // Locked-item tap is the intent: guide the
+                                    // deposit instead of a trade this key can't send.
+                                    DepositOnboardingPanel(
+                                        address = walletAddress!!,
+                                        chain = chain,
+                                        tokenAddress = gate.tokenAddress,
+                                        requiredUnits = gate.threshold.toLong().coerceAtLeast(0)
+                                            .let { java.math.BigInteger.valueOf(it) },
+                                        estimatedBaseWei = null,
+                                        canTradeFromThisWallet = false,
+                                        itemTitle = item.title,
+                                        onSatisfied = {
+                                            tradeItem = null
+                                            viewModel.refresh(userInitiated = true)
+                                            navController.navigate("watch/${item.id}") {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                    )
+                                } else if (walletAddress != null) {
                                     TradePanel(
                                         wallet = viewModel.walletSession,
                                         address = walletAddress!!,

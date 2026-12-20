@@ -402,8 +402,9 @@ fun OnboardingScreen(
                 Text("Use this device — no wallet app", style = MaterialTheme.typography.titleSmall)
             }
             Text(
-                text = "Creates a key on this phone that signs unlocks silently. " +
-                    "Send the gate tokens you hold to its address to open your library.",
+                text = "Creates a key on this phone that signs unlocks silently. It starts empty — " +
+                    "when you tap to open or trade something, we'll show a QR deposit guide and " +
+                    "check the network until the right tokens arrive. No deposit is asked for now.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

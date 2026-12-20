@@ -2015,7 +2015,7 @@ internal fun SignatureDisclosure(
                     .fillMaxWidth()
                     .height(HavenSpacing.touchTarget),
             ) {
-                Text("I don't hold it — buy to unlock")
+                Text(if (wontOpen) "I don't hold it — deposit or buy to unlock" else "I don't hold it — buy to unlock")
             }
         }
         if (onAskAgent != null) {

@@ -301,43 +301,34 @@ private fun TradeConnectErrorText(error: String?) {
 }
 
 /**
- * Intent-triggered load-up for an empty device wallet: shown where the buy
- * panel would be when the reader arrived to unlock something. The device key
- * cannot trade, so the ask is a transfer in — the token and shortfall the
- * unlock needs, sent to this address from any other wallet or exchange.
+ * Intent-triggered deposit guide for an empty device wallet: shown ONLY
+ * where the buy panel would be, after the reader tapped to unlock/trade.
+ * The device key cannot trade, so satisfaction is a transfer in — token or
+ * (with the honest warning) base asset — verified by live RPC polling in
+ * [DepositOnboardingPanel], never by a manual "I've sent it" claim.
  */
 @Composable
 private fun DeviceLoadUpPanel(
     address: String,
-    needText: String?,
+    chain: HavenChain,
+    tokenAddress: String?,
+    requiredUnits: java.math.BigInteger? = null,
+    estimatedBaseWei: java.math.BigInteger? = null,
+    itemTitle: String? = null,
     onSentIt: () -> Unit,
 ) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Spacer(Modifier.height(HavenSpacing.md))
-    Text(
-        text = "Load up this device wallet",
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
+    DepositOnboardingPanel(
+        address = address,
+        chain = chain,
+        tokenAddress = tokenAddress,
+        requiredUnits = requiredUnits,
+        estimatedBaseWei = estimatedBaseWei,
+        canTradeFromThisWallet = false,
+        itemTitle = itemTitle,
+        onSatisfied = onSentIt,
+        onRecheck = onSentIt,
     )
-    Spacer(Modifier.height(HavenSpacing.sm))
-    Text(
-        text = (needText ?: "This wallet starts empty. Send the gate token this unlock needs to its address.") +
-            " It signs unlocks by itself once the tokens arrive — no wallet app involved.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(HavenSpacing.sm))
-    MonoIdentifier(value = address, full = true)
-    Spacer(Modifier.height(HavenSpacing.sm))
-    Row {
-        OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(address)) }) {
-            Text("Copy address")
-        }
-        Spacer(Modifier.width(HavenSpacing.sm))
-        Button(onClick = onSentIt) {
-            Text("I've sent it — check again")
-        }
-    }
 }
 
 @Composable
@@ -360,6 +351,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
     var unlockEstimateText by remember { mutableStateOf<String?>(null) }
     var unlockHeadline by remember { mutableStateOf<String?>(null) }
     var suggestedBuyEth by remember { mutableStateOf<String?>(null) }
+    var unlockAlreadySatisfied by remember { mutableStateOf(false) }
 
     // Watch -> Trade handoff: pre-select the token and the unlock requirement.
     val tradeEntry by navController.currentBackStackEntryAsState()
@@ -406,6 +398,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
         unlockEstimateText = null
         unlockHeadline = null
         suggestedBuyEth = null
+        unlockAlreadySatisfied = false
         runCatching {
             val decimals = HavenTrade.tokenDecimals(chain, token.address)
             val symbol = HavenTrade.tokenSymbol(chain, token.address)
@@ -425,6 +418,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                 else -> "Holding the required amount unlocks this item."
             }
             if (shortfall <= java.math.BigInteger.ZERO) {
+                unlockAlreadySatisfied = true
                 unlockHeadline = "You can unlock${req.title?.let { " \u201c$it\u201d" } ?: ""} now \u2014 no buy needed"
                 unlockEstimateText = "You already hold $balanceHuman $symbol. $byType"
                 return@runCatching
@@ -616,7 +610,9 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                             if (isDeviceIdentity && walletAddress != null && stage.gateToken.isNotBlank()) {
                                 DeviceLoadUpPanel(
                                     address = walletAddress!!,
-                                    needText = "Send this stage's gate token to this device wallet to take part.",
+                                    chain = stage.gateChain ?: TradingChains.resolve(stage.gateChain, enabledChains),
+                                    tokenAddress = stage.gateToken,
+                                    itemTitle = stage.title,
                                     onSentIt = { viewModel.recheckBalances() },
                                 )
                             } else if (walletAddress != null && stage.gateToken.isNotBlank()) {
@@ -671,12 +667,27 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(HavenSpacing.sm))
-                if (isDeviceIdentity && walletAddress != null) {
-                    // Intent shown, wallet empty by construction: ask for a
+                if (isDeviceIdentity && walletAddress != null && unlockAlreadySatisfied && unlockRequirement?.itemId != null) {
+                    // Already holds enough: no deposit guide, go straight back.
+                    Button(
+                        onClick = {
+                            navController.navigate("watch/${unlockRequirement!!.itemId}") {
+                                launchSingleTop = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
+                    ) { Text("Open it now") }
+                } else if (isDeviceIdentity && walletAddress != null) {
+                    // Intent shown (unlock tap / token selected): guide a
                     // transfer in instead of a trade this key cannot sign.
+                    // The guide self-checks via RPC and re-prices on arrival.
                     DeviceLoadUpPanel(
                         address = walletAddress!!,
-                        needText = unlockEstimateText,
+                        chain = token.chain ?: TradingChains.resolve(token.chain, enabledChains),
+                        tokenAddress = token.address,
+                        requiredUnits = unlockRequirement?.requiredUnits,
+                        estimatedBaseWei = suggestedBuyEth?.let { HavenTrade.parseAmount(it, 18) },
+                        itemTitle = unlockRequirement?.title ?: token.label,
                         onSentIt = { viewModel.recheckBalances() },
                     )
                 } else if (walletAddress != null) {
