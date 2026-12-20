@@ -70,6 +70,20 @@ class TradingTest {
     }
 
     @Test
+    fun `extract token address from bare, explorer, and payment pastes`() {
+        val address = "0x1111111111111111111111111111111111111111"
+        assertEquals(address, extractTokenAddress(address))
+        assertEquals(address, extractTokenAddress("https://basescan.org/token/$address#balance"))
+        assertEquals(
+            address,
+            extractTokenAddress("ethereum:$address@8453/transfer?address=0x2222222222222222222222222222222222222222&uint256=5"),
+        )
+        assertEquals(null, extractTokenAddress("0x1234"))
+        assertEquals(null, extractTokenAddress("not an address"))
+        assertEquals(null, extractTokenAddress(""))
+    }
+
+    @Test
     fun `every chain has a fallback rpc and rotation covers all endpoints`() {
         HavenChain.entries.forEach { chain ->
             val urls = TradingChains.rpcUrls(chain)

@@ -161,6 +161,16 @@ fun isTokenAddressShaped(value: String): Boolean {
     return t.length == 42 && t.startsWith("0x") && t.drop(2).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 }
 
+private val ADDRESS_IN_TEXT = Regex("0x[0-9a-fA-F]{40}")
+
+/**
+ * The token address inside whatever the reader pasted: a bare address, an
+ * explorer link (…/token/0x…), or an EIP-681 URI from a deposit QR. First
+ * address-shaped match wins; null when there is none. Pure/tested.
+ */
+fun extractTokenAddress(raw: String): String? =
+    ADDRESS_IN_TEXT.find(raw.trim())?.value
+
 /**
  * Distinct tradable tokens from launch stages and library items, launches first
  * (they are the ones with nothing unlocked yet), then gate tokens. Pure.
@@ -482,19 +492,36 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
             Text("Any token", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(HavenSpacing.xs))
             Text(
-                text = "Paste a token contract address to trade it — no launch or gated video needed. " +
-                    "Tokens without a Uniswap v4 pool on the selected network say so instead of failing silently.",
+                text = "Paste a token address, an explorer link, or a deposit code to trade it — " +
+                    "no launch or gated video needed. Tokens without a Uniswap v4 pool on the " +
+                    "selected network say so instead of failing silently.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(HavenSpacing.sm))
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
             OutlinedTextField(
                 value = manualAddress,
-                onValueChange = { manualAddress = it.trim() },
+                onValueChange = { manualAddress = it },
                 label = { Text("Token contract address (0x…)") },
                 singleLine = true,
+                trailingIcon = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            clipboard.getText()?.text?.let { manualAddress = it }
+                        },
+                    ) { Text("Paste") }
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
+            extractTokenAddress(manualAddress)?.takeIf { !isTokenAddressShaped(manualAddress) }?.let { found ->
+                Spacer(Modifier.height(HavenSpacing.xs))
+                Text(
+                    text = "Found $found in that — Trade will use it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.height(HavenSpacing.sm))
             Row {
                 chainOptions.forEach { chain ->
@@ -509,22 +536,22 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
             Spacer(Modifier.height(HavenSpacing.sm))
             OutlinedButton(
                 onClick = {
-                    if (isTokenAddressShaped(manualAddress)) {
+                    extractTokenAddress(manualAddress)?.let { found ->
                         selected = TradeToken(
-                            address = manualAddress.trim(),
+                            address = found,
                             chain = activeChain,
                             label = null,
                             source = "Manual",
                         )
                     }
                 },
-                enabled = isTokenAddressShaped(manualAddress),
+                enabled = extractTokenAddress(manualAddress) != null,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Trade this token") }
-            if (manualAddress.isNotEmpty() && !isTokenAddressShaped(manualAddress)) {
+            if (manualAddress.isNotEmpty() && extractTokenAddress(manualAddress) == null) {
                 Spacer(Modifier.height(HavenSpacing.xs))
                 Text(
-                    text = "Enter a full 0x token contract address.",
+                    text = "That doesn't contain a full 0x token contract address yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
