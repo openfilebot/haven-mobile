@@ -104,6 +104,17 @@ class SettingsViewModel @Inject constructor(
         _recoveryWords.value = null
     }
 
+    /** True once this device identity's phrase was confirmed written down. */
+    val deviceBackupConfirmed: StateFlow<Boolean> = walletSession.deviceBackupConfirmed
+
+    /** Records the backup confirmation and closes the export dialog. */
+    fun confirmBackupDone() {
+        viewModelScope.launch {
+            walletSession.markDeviceBackupConfirmed()
+            clearRecoveryWords()
+        }
+    }
+
     private val usage = MutableStateFlow<CacheUsage?>(null)
     private val working = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)

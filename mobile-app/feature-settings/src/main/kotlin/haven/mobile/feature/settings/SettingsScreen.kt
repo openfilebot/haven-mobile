@@ -224,6 +224,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
     val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
+    val deviceBackupConfirmed by viewModel.deviceBackupConfirmed.collectAsState()
     val recoveryWords by viewModel.recoveryWords.collectAsState()
     // Settings search query (section-granular filter, see SETTINGS_SECTION_KEYWORDS).
     var settingsQuery by rememberSaveable { mutableStateOf("") }
@@ -320,7 +321,10 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.clearRecoveryWords() }) { Text("Done") }
+                TextButton(onClick = { viewModel.confirmBackupDone() }) { Text("I've written it down") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.clearRecoveryWords() }) { Text("Not yet") }
             },
         )
     }
@@ -791,6 +795,15 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!deviceBackupConfirmed) {
+                        Spacer(Modifier.height(HavenSpacing.xs))
+                        Text(
+                            text = "Not backed up yet. Anything deposited to this wallet is only on this " +
+                                "phone until you write the phrase down — losing the phone loses the funds.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     exportError?.let { error ->
                         Text(
                             text = error,

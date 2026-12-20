@@ -88,6 +88,7 @@ class WalletSessionImpl @Inject constructor(
         _activeIdentity.value = identity
         _isRestored.value = true
         refreshLive()
+        refreshBackupConfirmed()
         walletDataStore.saveIdentityState(IdentityState(_identities.value, _address.value))
     }
 
@@ -114,6 +115,33 @@ class WalletSessionImpl @Inject constructor(
 
     private val _pairingUri = MutableStateFlow<String?>(null)
     override val pairingUri: StateFlow<String?> = _pairingUri.asStateFlow()
+
+    private val backupPrefs by lazy {
+        context.getSharedPreferences("device_backup", Context.MODE_PRIVATE)
+    }
+
+    private val _deviceBackupConfirmed = MutableStateFlow(false)
+    override val deviceBackupConfirmed: StateFlow<Boolean> = _deviceBackupConfirmed.asStateFlow()
+
+    private fun refreshBackupConfirmed() {
+        val address = _address.value
+        _deviceBackupConfirmed.value = if (activeIsDevice() && address != null) {
+            backupPrefs.getBoolean(deviceBackupKey(address), false)
+        } else {
+            false
+        }
+    }
+
+    override suspend fun markDeviceBackupConfirmed(): Result<Unit> {
+        val address = _address.value
+        if (!activeIsDevice() || address == null) {
+            return Result.failure(WalletError.SigningFailed("No device identity is active."))
+        }
+        backupPrefs.edit().putBoolean(deviceBackupKey(address), true).apply()
+        _deviceBackupConfirmed.value = true
+        diag("DEVICE: recovery backup confirmed for $address")
+        return Result.success(Unit)
+    }
 
     private val _diagnostics = MutableStateFlow<List<String>>(emptyList())
     override val diagnostics: StateFlow<List<String>> = _diagnostics.asStateFlow()
@@ -222,6 +250,7 @@ class WalletSessionImpl @Inject constructor(
                     _isLive.value = false
                 }
             }
+            refreshBackupConfirmed()
             diag("RESTORE: reconciled address=${_address.value ?: "null"} live=${_isLive.value}")
             // Only now is a null address a real "no wallet" — until this line it
             // meant "restore still running", and readers that treated it as
@@ -472,6 +501,7 @@ class WalletSessionImpl @Inject constructor(
         _activeIdentity.value = touched
         _pairingUri.value = null
         refreshLive()
+        refreshBackupConfirmed()
         walletDataStore.saveIdentityState(IdentityState(_identities.value, _address.value))
         diag("SWITCH: active identity now ${touched.address} live=${_isLive.value} (nothing cleared)")
         return Result.success(Unit)
@@ -981,6 +1011,10 @@ sealed class WalletError : Exception() {
  * Approved chains are fixed at session approval, so sessions connected before
  * this existed must disconnect + reconnect to gain Sepolia.
  */
+/** Per-address backup flag key: each device identity earns its own confirmation. Pure. */
+internal fun deviceBackupKey(address: String): String =
+    "confirmed_" + address.trim().lowercase()
+
 internal fun withSepolia(
     preset: List<com.reown.appkit.client.Modal.Model.Chain>,
 ): List<com.reown.appkit.client.Modal.Model.Chain> {

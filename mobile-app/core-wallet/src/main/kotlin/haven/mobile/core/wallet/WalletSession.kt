@@ -7,6 +7,7 @@ private val NO_IDENTITIES: StateFlow<List<WalletIdentity>> = MutableStateFlow(em
 private val NO_ACTIVE: StateFlow<WalletIdentity?> = MutableStateFlow(null)
 private val NOT_LIVE: StateFlow<Boolean> = MutableStateFlow(false)
 private val RESTORED: StateFlow<Boolean> = MutableStateFlow(true)
+private val NOT_BACKED_UP: StateFlow<Boolean> = MutableStateFlow(false)
 
 interface WalletSession {
     /** The active (browsing) identity's address, live or stored. Null when no identity is known. */
@@ -72,6 +73,18 @@ interface WalletSession {
      * on a FLAG_SECURE surface, off the clipboard and out of logs.
      */
     suspend fun deviceRecoveryWords(): Result<List<String>> =
+        Result.failure(UnsupportedOperationException("no device identity on this session"))
+
+    /**
+     * True once the user confirmed they wrote the device identity's recovery
+     * phrase down. The phrase itself is never stored by this flag — only the
+     * fact that a backup exists, per device address. Defaults to false:
+     * sessions without a device key have nothing to back up.
+     */
+    val deviceBackupConfirmed: StateFlow<Boolean> get() = NOT_BACKED_UP
+
+    /** Records that the recovery phrase was written down. */
+    suspend fun markDeviceBackupConfirmed(): Result<Unit> =
         Result.failure(UnsupportedOperationException("no device identity on this session"))
 
     /** Re-establishes a live session for the active (stored) identity. */

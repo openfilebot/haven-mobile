@@ -196,6 +196,9 @@ class TradeViewModel @Inject constructor(
     val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    /** True once the device identity's recovery phrase was confirmed backed up. */
+    val deviceBackupConfirmed: StateFlow<Boolean> = walletSession.deviceBackupConfirmed
+
     /** True when the active identity is this device's own (empty, silent-signing) key. */
     val isDeviceIdentity: StateFlow<Boolean> = walletSession.activeIdentity
         .map { it?.connector == haven.mobile.core.wallet.WalletSessionImpl.DEVICE_CONNECTOR }
@@ -315,6 +318,8 @@ private fun DeviceLoadUpPanel(
     requiredUnits: java.math.BigInteger? = null,
     estimatedBaseWei: java.math.BigInteger? = null,
     itemTitle: String? = null,
+    showBackupReminder: Boolean = false,
+    onOpenBackup: (() -> Unit)? = null,
     onSentIt: () -> Unit,
 ) {
     Spacer(Modifier.height(HavenSpacing.md))
@@ -328,6 +333,8 @@ private fun DeviceLoadUpPanel(
         itemTitle = itemTitle,
         onSatisfied = onSentIt,
         onRecheck = onSentIt,
+        showBackupReminder = showBackupReminder,
+        onOpenBackup = onOpenBackup,
     )
 }
 
@@ -338,6 +345,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
     var expandedStageId by remember { mutableStateOf<String?>(null) }
     val walletAddress by viewModel.walletSession.address.collectAsState()
     val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
+    val deviceBackupConfirmed by viewModel.deviceBackupConfirmed.collectAsState()
     val recheckNonce by viewModel.recheckNonce.collectAsState()
     val isLive by viewModel.walletSession.isLive.collectAsState()
     val connectError by viewModel.connectError.collectAsState()
@@ -613,6 +621,8 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                                     chain = stage.gateChain ?: TradingChains.resolve(stage.gateChain, enabledChains),
                                     tokenAddress = stage.gateToken,
                                     itemTitle = stage.title,
+                                    showBackupReminder = !deviceBackupConfirmed,
+                                    onOpenBackup = { navController.navigate("settings") },
                                     onSentIt = { viewModel.recheckBalances() },
                                 )
                             } else if (walletAddress != null && stage.gateToken.isNotBlank()) {
@@ -688,6 +698,8 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                         requiredUnits = unlockRequirement?.requiredUnits,
                         estimatedBaseWei = suggestedBuyEth?.let { HavenTrade.parseAmount(it, 18) },
                         itemTitle = unlockRequirement?.title ?: token.label,
+                        showBackupReminder = !deviceBackupConfirmed,
+                        onOpenBackup = { navController.navigate("settings") },
                         onSentIt = { viewModel.recheckBalances() },
                     )
                 } else if (walletAddress != null) {

@@ -66,6 +66,9 @@ fun DepositOnboardingPanel(
     onTradeFunded: (() -> Unit)? = null,
     /** Manual/automatic re-check hook for the parent (e.g. re-price). */
     onRecheck: (() -> Unit)? = null,
+    /** Show the recovery-backup warning once funds have landed un-backed-up. */
+    showBackupReminder: Boolean = false,
+    onOpenBackup: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -309,6 +312,24 @@ fun DepositOnboardingPanel(
                 modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
             ) {
                 Text(if (evaluation.unlockSatisfied) "Continue to unlock" else "Continue to trade")
+            }
+            if (showBackupReminder) {
+                Spacer(Modifier.height(HavenSpacing.sm))
+                Text(
+                    text = "This wallet now holds funds, but its recovery phrase hasn't been backed up. " +
+                        "It's only on this phone — write the phrase down before you rely on it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                if (onOpenBackup != null) {
+                    Spacer(Modifier.height(HavenSpacing.xs))
+                    OutlinedButton(
+                        onClick = onOpenBackup,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Back up recovery phrase")
+                    }
+                }
             }
         }
     }
