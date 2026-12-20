@@ -163,7 +163,8 @@ fun DepositOnboardingPanel(
 
     // Ask only for what is still missing: after a partial deposit the QR
     // must shrink to the shortfall, not re-request the full requirement.
-    val qrAmount = evaluation.tokenShortfall.takeIf { it > BigInteger.ZERO } ?: requiredUnits
+    val qrAmount = evaluation.tokenShortfall.takeIf { it > BigInteger.ZERO }
+        ?: requiredUnits?.takeIf { it > BigInteger.ZERO }
     val qrPayload = DepositGuide.paymentUri(address, chain, path, tokenAddress, qrAmount)
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -183,11 +184,11 @@ fun DepositOnboardingPanel(
 
         // Path choice: the two ways to satisfy the same intent.
         Row {
-            if (requiredUnits != null) {
+            if (tokenAddress != null) {
                 FilterChip(
                     selected = path == DepositPath.UNLOCK_TOKEN,
                     onClick = { path = DepositPath.UNLOCK_TOKEN },
-                    label = { Text("Send unlock token") },
+                    label = { Text(if (requiredUnits != null) "Send unlock token" else "Send token") },
                 )
                 Spacer(Modifier.width(HavenSpacing.sm))
             }

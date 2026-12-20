@@ -109,6 +109,24 @@ class DepositGuideTest {
     }
 
     @Test
+    fun `threshold-less token deposit satisfies the token path when any arrives`() {
+        val result = DepositGuide.evaluate(
+            snapshot = DepositSnapshot(
+                nativeWei = BigInteger.ZERO,
+                tokenUnits = BigInteger("5"),
+                tokenSymbol = "GATE",
+            ),
+            chain = HavenChain.BASE_MAINNET,
+            requiredUnits = null,
+            estimatedBaseWei = null,
+            selectedPath = DepositPath.UNLOCK_TOKEN,
+            canTradeFromThisWallet = false,
+        )
+        assertTrue(result.satisfied)
+        assertTrue(result.steps.first { it.id == DepositStepId.TOKEN }.done)
+    }
+
+    @Test
     fun `rpc failure is waiting, never satisfied`() {
         val result = eval(DepositSnapshot(rpcError = "offline"))
         assertFalse(result.satisfied)

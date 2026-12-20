@@ -112,6 +112,21 @@ object DepositGuide {
             done = native != null,
             active = native == null && snapshot.rpcError == null,
         )
+        if (required == null && token != null) {
+            // No known threshold (e.g. a manually selected token): holding
+            // any of it is the observable milestone, amount stays reader-chosen.
+            steps += DepositStep(
+                id = DepositStepId.TOKEN,
+                title = "Deposit the token",
+                detail = if (token > BigInteger.ZERO) {
+                    "Received ${HavenTrade.formatAmount(token, snapshot.tokenDecimals)} ${snapshot.tokenSymbol}."
+                } else {
+                    "No ${snapshot.tokenSymbol} yet — send the amount you want to hold or trade from."
+                },
+                done = token > BigInteger.ZERO,
+                active = selectedPath == DepositPath.UNLOCK_TOKEN && token == BigInteger.ZERO,
+            )
+        }
         if (required != null) {
             steps += DepositStep(
                 id = DepositStepId.TOKEN,
@@ -144,8 +159,9 @@ object DepositGuide {
             done = tradeFunded && canTradeFromThisWallet,
             active = selectedPath == DepositPath.BASE_ASSET && !tradeFunded,
         )
+        val anyTokenHeld = required == null && token != null && token > BigInteger.ZERO
         val satisfied = when (selectedPath) {
-            DepositPath.UNLOCK_TOKEN -> unlockSatisfied
+            DepositPath.UNLOCK_TOKEN -> unlockSatisfied || anyTokenHeld
             DepositPath.BASE_ASSET -> tradeFunded && canTradeFromThisWallet
         } || unlockSatisfied // Token arriving satisfies every intent.
         steps += DepositStep(
