@@ -186,14 +186,20 @@ internal class EvmGateAccessChecker @Inject constructor(
                     },
                 )
             }
-            val request = Request.Builder()
-                .url(endpoints.rpcUrl(chain))
-                .post(batch.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-            val body = client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) continue
-                response.body?.string() ?: continue
-            }
+            // Try each endpoint for this chunk in turn: a chunk lost to one
+            // dead node is retried on the next instead of reading every gate
+            // in it as unknown.
+            val body = endpoints.rpcUrls(chain).firstNotNullOfOrNull { endpoint ->
+                runCatching {
+                    val request = Request.Builder()
+                        .url(endpoint)
+                        .post(batch.toString().toRequestBody(JSON_MEDIA_TYPE))
+                        .build()
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) null else response.body?.string()
+                    }
+                }.getOrNull()
+            } ?: continue
             results.putAll(parseBatch(body))
         }
         val balances = HashMap<String, BigInteger>()

@@ -19,22 +19,48 @@ import javax.inject.Singleton
 @Singleton
 class EvmEndpoints @Inject constructor() {
 
-    fun rpcUrl(chain: HavenChain): String {
+    fun rpcUrl(chain: HavenChain): String = rpcUrls(chain).first()
+
+    /**
+     * Endpoints to try, best first. A configured local.properties RPC wins
+     * and keeps the public defaults as its fallbacks; otherwise the public
+     * list runs primary-then-secondary, mirroring TradingChains in
+     * feature-watch (kept in sync by hand — this module cannot depend on
+     * the feature module). One dead public node must not read as
+     * "holds nothing" for every gate on its chain.
+     */
+    fun rpcUrls(chain: HavenChain): List<String> {
         val configured = when (chain) {
             HavenChain.ETH_MAINNET -> BuildConfig.RPC_ETHEREUM
             HavenChain.BASE_MAINNET -> BuildConfig.RPC_BASE
             HavenChain.ARBITRUM_ONE -> BuildConfig.RPC_ARBITRUM
             HavenChain.OPTIMISM_MAINNET -> BuildConfig.RPC_OPTIMISM
             HavenChain.ETH_SEPOLIA -> BuildConfig.RPC_SEPOLIA
-        }
-        return configured.ifBlank { defaultRpcUrl(chain) }
+        }.trim()
+        val defaults = defaultRpcUrls(chain)
+        return if (configured.isBlank()) defaults else (listOf(configured) + defaults).distinct()
     }
 
-    private fun defaultRpcUrl(chain: HavenChain): String = when (chain) {
-        HavenChain.ETH_MAINNET -> "https://ethereum-rpc.publicnode.com"
-        HavenChain.BASE_MAINNET -> "https://base-rpc.publicnode.com"
-        HavenChain.ARBITRUM_ONE -> "https://arbitrum-one-rpc.publicnode.com"
-        HavenChain.OPTIMISM_MAINNET -> "https://optimism-rpc.publicnode.com"
-        HavenChain.ETH_SEPOLIA -> "https://ethereum-sepolia-rpc.publicnode.com"
+    private fun defaultRpcUrls(chain: HavenChain): List<String> = when (chain) {
+        HavenChain.ETH_MAINNET -> listOf(
+            "https://ethereum-rpc.publicnode.com",
+            "https://eth.llamarpc.com",
+        )
+        HavenChain.BASE_MAINNET -> listOf(
+            "https://base-rpc.publicnode.com",
+            "https://mainnet.base.org",
+        )
+        HavenChain.ARBITRUM_ONE -> listOf(
+            "https://arbitrum-one-rpc.publicnode.com",
+            "https://arb1.arbitrum.io/rpc",
+        )
+        HavenChain.OPTIMISM_MAINNET -> listOf(
+            "https://optimism-rpc.publicnode.com",
+            "https://mainnet.optimism.io",
+        )
+        HavenChain.ETH_SEPOLIA -> listOf(
+            "https://ethereum-sepolia-rpc.publicnode.com",
+            "https://rpc.sepolia.org",
+        )
     }
 }
