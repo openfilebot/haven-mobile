@@ -53,6 +53,7 @@ import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.Explain
 import haven.mobile.core.design.component.MonoIdentifier
+import haven.mobile.core.design.component.QrCode
 import androidx.compose.foundation.clickable
 import haven.mobile.feature.identity.IdentityAvatar
 import haven.mobile.feature.identity.IdentityViewModel
@@ -514,9 +515,14 @@ private fun ConnectingStatus(viewModel: OnboardingViewModel) {
         }
         if (pairingUri != null) {
             Spacer(Modifier.height(HavenSpacing.md))
+            QrCode(
+                payload = pairingUri!!,
+                contentDescription = "QR code to connect a wallet with WalletConnect",
+            )
+            Spacer(Modifier.height(HavenSpacing.sm))
             Text(
-                text = "If your wallet did not open, tap below and pick it. You can also copy the " +
-                    "connection link into any WalletConnect wallet.",
+                text = "Scan this with a wallet on another device, tap below to pick a wallet here, " +
+                    "or copy the connection link into any WalletConnect wallet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

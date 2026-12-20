@@ -1,4 +1,4 @@
-package haven.mobile.feature.watch
+package haven.mobile.core.design.component
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,12 +22,13 @@ import com.google.zxing.MultiFormatWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
 /**
- * QR code for a deposit address / EIP-681 payment URI, rendered from the
- * ZXing bit matrix straight onto a Canvas — no bitmap, no image loader.
- * A white card with a quiet zone keeps it scannable on the dark theme.
+ * QR code rendered from the ZXing bit matrix straight onto a Canvas —
+ * no bitmap, no image loader. A white card with a quiet zone keeps it
+ * scannable on the dark theme. Used for deposit addresses (EIP-681)
+ * and WalletConnect pairing links alike.
  */
 @Composable
-fun DepositQrCode(
+fun QrCode(
     payload: String,
     contentDescription: String,
     modifier: Modifier = Modifier,
@@ -70,8 +71,8 @@ fun DepositQrCode(
                 }
             }
         } else {
-            // Encoding failed (oversized payload): the address below the QR
-            // remains copyable, so depositing is never blocked by the code.
+            // Encoding failed (oversized payload): callers always keep a
+            // copyable text fallback beside the QR, so nothing is blocked.
             Box(modifier = Modifier.size(196.dp).background(MaterialTheme.colorScheme.surfaceVariant))
         }
     }

@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.component.MonoIdentifier
+import haven.mobile.core.design.component.QrCode
 import haven.mobile.core.domain.HavenChain
 import kotlinx.coroutines.delay
 import java.math.BigInteger
@@ -209,7 +210,7 @@ fun DepositOnboardingPanel(
         }
 
         Spacer(Modifier.height(HavenSpacing.md))
-        DepositQrCode(
+        QrCode(
             payload = qrPayload,
             contentDescription = "QR code for depositing to $address on ${chain.label}",
         )

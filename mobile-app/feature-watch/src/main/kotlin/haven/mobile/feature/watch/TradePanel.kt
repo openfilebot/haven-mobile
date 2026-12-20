@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import haven.mobile.core.design.HavenSpacing
+import haven.mobile.core.design.component.QrCode
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.launch
@@ -250,7 +251,7 @@ fun TradePanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(HavenSpacing.sm))
-                DepositQrCode(
+                QrCode(
                     payload = DepositGuide.paymentUri(address, chain, DepositPath.BASE_ASSET, null, null),
                     contentDescription = "QR code for depositing ETH to $address on ${chain.label}",
                 )

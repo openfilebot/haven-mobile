@@ -13,4 +13,6 @@ dependencies {
     api(project(":core-domain"))
     // Artwork slots decode off the composition thread (produceState + Dispatchers.IO).
     implementation(libs.kotlinx.coroutines)
+    // QrCode component (deposits, WalletConnect pairing).
+    implementation(libs.zxing.core)
 }
