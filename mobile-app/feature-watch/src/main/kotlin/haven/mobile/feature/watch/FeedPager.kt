@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FilterList
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
@@ -792,29 +794,20 @@ private fun FeedAudioPoster(item: MediaItem, navClearance: Dp) {
                 modifier = Modifier.size(256.dp),
             )
             Spacer(Modifier.height(HavenSpacing.md))
-            Column(
+            // Title only: the artwork already says what this is. A kind
+            // overline above it was one more layer competing with the cover.
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = HavenSpacing.gutter),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = item.kind.label(),
-                    style = HavenTheme.text.overline,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(HavenSpacing.xxs))
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            )
         }
     }
 }
@@ -922,17 +915,22 @@ private fun FeedMetaOverlay(
     onToggleFollow: () -> Unit = {},
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(0.45f)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
+        // The scrim exists only to seat bottom text. On audio pages the
+        // stage carries its own title, so drawing an empty gradient over
+        // its lower half was a layer with nothing to say.
+        if (showText) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.45f)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
+                        ),
                     ),
-                ),
-        )
+            )
+        }
         if (showText) {
             Column(
                 modifier = Modifier
@@ -1095,16 +1093,15 @@ private fun FeedRail(
 
 @Composable
 private fun RailItem(label: String, content: @Composable () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(HavenSpacing.xxs),
+    // Icons only. Every rail button already carries its label as a
+    // contentDescription for TalkBack; spelling Save/Share/Details/
+    // Filters/Browse under each icon floated five extra words over
+    // whatever is playing.
+    Box(
+        modifier = Modifier.semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
     ) {
         content()
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.8f),
-        )
     }
 }
 
@@ -1537,9 +1534,6 @@ private fun FeedAudioStage(
     val matchesItem = controller?.let { playerMatchesItem(it, item.id) } == true
     val artistLabel = activeChapter?.artist?.takeIf { it.isNotBlank() }
         ?: if (matchesItem) playerMeta?.artist?.toString()?.takeIf { it.isNotBlank() } else null
-    // The track count appears exactly once on this page: on the "Show all N
-    // tracks" button below, where it says how much the preview is hiding.
-    val overlineText = item.kind.label()
     val useQueue = playQueue.isNotEmpty()
 
     Box(
@@ -1566,20 +1560,14 @@ private fun FeedAudioStage(
             Spacer(Modifier.height(HavenSpacing.md))
 
             // Album title and artist only. Which track is playing is shown by
-            // the highlighted row in the track list below, not repeated here.
+            // the highlighted row in the track list below, not repeated here,
+            // and there is no kind overline: the cover already says it.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = HavenSpacing.gutter),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    text = overlineText,
-                    style = HavenTheme.text.overline,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(HavenSpacing.xxs))
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleLarge,
@@ -1645,27 +1633,58 @@ private fun FeedAudioStage(
             val sleepRemaining = sleepDeadlineMs?.let {
                 sleepRemainingMinutes(it, System.currentTimeMillis())
             }
+            // Icons, not sentences: "Sleep: off / Speed: 1x" was two lines
+            // of text announcing defaults. Values appear only when set.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                TextButton(
+                IconButton(
                     onClick = {
                         onSleepTimerMinutes(
                             nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
                         )
                     },
                 ) {
-                    Text(
-                        text = if (sleepRemaining == null) "Sleep: off" else "Sleep: ${sleepRemaining}m left",
-                        style = MaterialTheme.typography.bodySmall,
+                    Icon(
+                        imageVector = Icons.Default.Bedtime,
+                        contentDescription = if (sleepRemaining == null) {
+                            "Sleep timer, off"
+                        } else {
+                            "Sleep timer, $sleepRemaining minutes left"
+                        },
+                        tint = if (sleepRemaining == null) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-                Spacer(Modifier.width(HavenSpacing.sm))
-                TextButton(onClick = onCyclePlaybackSpeed) {
+                if (sleepRemaining != null) {
                     Text(
-                        text = "Speed: ${formatPlaybackSpeed(playbackSpeed)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${sleepRemaining}m",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                IconButton(onClick = onCyclePlaybackSpeed) {
+                    Icon(
+                        imageVector = Icons.Default.Speed,
+                        contentDescription = "Playback speed ${formatPlaybackSpeed(playbackSpeed)}",
+                        tint = if (playbackSpeed == 1f) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                if (playbackSpeed != 1f) {
+                    Text(
+                        text = formatPlaybackSpeed(playbackSpeed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -1697,20 +1716,8 @@ private fun FeedAudioStage(
                             .fillMaxWidth()
                             .padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xs),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = HavenSpacing.xs, vertical = HavenSpacing.xxs),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Tracks",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.height(HavenSpacing.xxs))
+                        // No "Tracks" header: numbered rows in a card
+                        // need no caption, and the page is already dense.
                         previewChapters.forEachIndexed { localIndex, chapter ->
                             val originalIndex = windowStart + localIndex
                             val current = originalIndex == currentChapter
@@ -1804,27 +1811,9 @@ private fun FeedAudioStage(
             }
 
             Spacer(Modifier.weight(1f))
-
-            if (hasNext) {
-                Row(
-                    modifier = Modifier.padding(bottom = HavenSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(HavenSpacing.xxs))
-                    Text(
-                        text = "Swipe for next",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    )
-                }
-            }
+            // No "Swipe for next" hint: the pager teaches itself on the
+            // first swipe, and a permanent caption at the foot of every
+            // song is exactly the layer this page does not need.
         }
     }
 }
@@ -2230,6 +2219,7 @@ private fun FeedDetailsSheet(
                 attestation = ready?.attestation,
                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                 onShare = { shareMedia(context, media) },
+                showProvenance = false,
             )
 
             if (content is ContentState.Failed || content is ContentState.Idle) {

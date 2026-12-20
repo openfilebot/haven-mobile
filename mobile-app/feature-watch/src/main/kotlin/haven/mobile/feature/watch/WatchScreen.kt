@@ -1492,6 +1492,8 @@ internal fun MediaMeta(
     onShare: (() -> Unit)? = null,
     /** "Launch a token for this file" — hands the agent a structured launch intent. */
     onLaunchToken: (() -> Unit)? = null,
+    /** False when the caller already shows provenance above (feed details sheet). */
+    showProvenance: Boolean = true,
 ) {
     Column(
         modifier = Modifier
@@ -1515,11 +1517,15 @@ internal fun MediaMeta(
         )
         Spacer(Modifier.height(HavenSpacing.md))
         // Library wording, one vocabulary everywhere: provenance first, shade second.
-        Text(
-            text = media.captionLine(walletAddress),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        // Skipped when the sheet header already said it (feed details): the
+        // same line twice in one scroll is the layering this pass removes.
+        if (showProvenance) {
+            Text(
+                text = media.captionLine(walletAddress),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         // Attestation verdict (migrated from the retired Feed tab's badges):
         // shown in full here in Details; the feed meta shows only decisive states.
         attestation?.let { verdict ->
