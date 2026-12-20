@@ -246,7 +246,9 @@ fun TradePanel(
             if (isBuy && balance == java.math.BigInteger.ZERO) {
                 Spacer(Modifier.height(HavenSpacing.sm))
                 Text(
-                    text = "This wallet is empty on ${chain.label}. Send ETH to it — we're checking every few seconds and the quote will light up when it lands:",
+                    text = "This wallet is empty on ${chain.label}. " +
+                        (if (chain.isTestnet) "It's a test network — send test ETH only. " else "") +
+                        "Send ETH to it — we're checking every few seconds and the quote will light up when it lands:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -184,6 +184,14 @@ fun DepositOnboardingPanel(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (chain.isTestnet) {
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Text(
+                text = "${chain.label} is a test network — send test assets only. Real funds sent here don't count.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         Spacer(Modifier.height(HavenSpacing.md))
 
         // Path choice: the two ways to satisfy the same intent.
