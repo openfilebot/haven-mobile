@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FilterList
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
@@ -1334,12 +1336,6 @@ private fun FeedVideoStage(
                     tint = Color.White,
                     modifier = Modifier.size(18.dp),
                 )
-                Spacer(Modifier.width(HavenSpacing.sm))
-                Text(
-                    text = if (muted) "Sound off" else "Sound on",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                )
             }
             // Speed pill under the sound pill: tap cycles playback speed.
             Row(
@@ -1359,11 +1355,20 @@ private fun FeedVideoStage(
                     .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Speed ${formatPlaybackSpeed(playbackSpeed)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
+                Icon(
+                    imageVector = Icons.Default.Speed,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
                 )
+                if (playbackSpeed != 1f) {
+                    Spacer(Modifier.width(HavenSpacing.xs))
+                    Text(
+                        text = formatPlaybackSpeed(playbackSpeed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                    )
+                }
             }
             // Sleep pill under the speed pill (same session deadline as audio:
             // expiry pauses the service player whatever kind is playing).
@@ -1392,11 +1397,20 @@ private fun FeedVideoStage(
                     .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = if (sleepRemaining == null) "Sleep off" else "Sleep ${sleepRemaining}m",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
+                Icon(
+                    imageVector = Icons.Default.Bedtime,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
                 )
+                if (sleepRemaining != null) {
+                    Spacer(Modifier.width(HavenSpacing.xs))
+                    Text(
+                        text = "${sleepRemaining}m",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                    )
+                }
             }
         }
 
