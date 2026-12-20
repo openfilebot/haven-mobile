@@ -75,6 +75,9 @@ fun TradePanel(
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var balanceTick by remember { mutableIntStateOf(0) }
+    var quoteAtMs by remember { mutableStateOf(0L) }
+    var quoteNowMs by remember { mutableStateOf(0L) }
+    var quoteNonce by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(tokenAddress, chain) {
@@ -93,8 +96,9 @@ fun TradePanel(
 
     val amount = HavenTrade.parseAmount(amountText, if (isBuy) 18 else tokenDecimals)
 
-    LaunchedEffect(amountText, isBuy, chain, slippageBps, tokenDecimals) {
+    LaunchedEffect(amountText, isBuy, chain, slippageBps, tokenDecimals, quoteNonce) {
         quote = null
+        quoteAtMs = 0L
         status = null
         val a = HavenTrade.parseAmount(amountText, if (isBuy) 18 else tokenDecimals)
             ?: run {
@@ -106,10 +110,28 @@ fun TradePanel(
         quoting = true
         try {
             quote = HavenTrade.quote(chain, tokenAddress, isBuy, a, slippageBps)
+            if (quote != null) {
+                quoteAtMs = System.currentTimeMillis()
+                quoteNowMs = quoteAtMs
+            }
         } finally {
             quoting = false
         }
     }
+
+    // Age the quote visibly and auto-requote before it can be swapped on stale.
+    LaunchedEffect(quoteAtMs) {
+        if (quoteAtMs == 0L) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(1_000)
+            quoteNowMs = System.currentTimeMillis()
+            if (QuoteFreshness.state(quoteAtMs, quoteNowMs) != QuoteFreshness.State.FRESH) {
+                quoteNonce++
+                break
+            }
+        }
+    }
+    val quoteState = if (quote == null) null else QuoteFreshness.state(quoteAtMs, quoteNowMs)
 
     // Empty/insufficient for this buy: keep re-reading the balance so a
     // deposit the reader just sent appears without leaving the panel.
@@ -247,12 +269,23 @@ fun TradePanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
-            quote != null -> Text(
-                text = "≈ ${HavenTrade.formatAmount(quote!!.amountOut, outDecimals)} $outSymbol " +
-                    "(min ${HavenTrade.formatAmount(quote!!.minAmountOut, outDecimals)} after slippage)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            quote != null -> Column {
+                Text(
+                    text = "≈ ${HavenTrade.formatAmount(quote!!.amountOut, outDecimals)} $outSymbol " +
+                        "(min ${HavenTrade.formatAmount(quote!!.minAmountOut, outDecimals)} after slippage)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = QuoteFreshness.label(quoteAtMs, quoteNowMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (quoteState == QuoteFreshness.State.FRESH) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                )
+            }
             amount != null -> Text(
                 text = quoteFailureMessage(chain.label),
                 style = MaterialTheme.typography.bodySmall,
@@ -308,14 +341,22 @@ fun TradePanel(
                     busy = false
                 }
             },
-            enabled = amount != null && quote != null && !insufficient && !busy && !quoting,
+            enabled = amount != null && quote != null && quoteState == QuoteFreshness.State.FRESH &&
+                !insufficient && !busy && !quoting,
             modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
         ) {
             if (busy) {
                 CircularProgressIndicator(modifier = Modifier.size(HavenSpacing.md))
                 Spacer(Modifier.width(HavenSpacing.sm))
             }
-            Text(if (isBuy) "Buy $tokenSymbol" else "Sell $tokenSymbol")
+            Text(
+                when {
+                    quoting -> "Quoting…"
+                    quoteState != null && quoteState != QuoteFreshness.State.FRESH -> "Refreshing quote…"
+                    isBuy -> "Buy $tokenSymbol"
+                    else -> "Sell $tokenSymbol"
+                },
+            )
         }
         status?.let {
             Spacer(Modifier.height(HavenSpacing.sm))
@@ -369,5 +410,38 @@ internal fun friendlyTradeError(throwable: Throwable): String {
         "slippage" in haystack || "price moved" in haystack ->
             "The price moved before the swap landed. Try again - nothing was spent beyond the wallet prompt you approved."
         else -> "The swap couldn't go through. Check your balance and connection, then try again."
+    }
+}
+
+/**
+ * How long a quote may be acted on. Prices move while the reader reads:
+ * FRESH quotes can swap, STALE quotes are shown but blocked while a
+ * re-quote runs, EXPIRED quotes trigger that re-quote automatically.
+ * Pure so the boundaries are unit-tested.
+ */
+object QuoteFreshness {
+    enum class State { FRESH, STALE, EXPIRED }
+
+    const val STALE_AFTER_MS: Long = 15_000
+    const val EXPIRE_AFTER_MS: Long = 30_000
+
+    fun state(quotedAtMs: Long, nowMs: Long): State {
+        if (quotedAtMs <= 0L) return State.EXPIRED
+        val age = (nowMs - quotedAtMs).coerceAtLeast(0L)
+        return when {
+            age <= STALE_AFTER_MS -> State.FRESH
+            age <= EXPIRE_AFTER_MS -> State.STALE
+            else -> State.EXPIRED
+        }
+    }
+
+    fun label(quotedAtMs: Long, nowMs: Long): String {
+        if (quotedAtMs <= 0L) return "No quote yet"
+        val seconds = ((nowMs - quotedAtMs).coerceAtLeast(0L)) / 1000
+        return when (state(quotedAtMs, nowMs)) {
+            State.FRESH -> "Quote ${seconds}s old — re-quotes automatically"
+            State.STALE -> "Quote ${seconds}s old — refreshing before you can swap"
+            State.EXPIRED -> "Quote expired — getting a fresh one"
+        }
     }
 }
