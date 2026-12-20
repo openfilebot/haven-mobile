@@ -204,11 +204,11 @@ object DepositGuide {
         chain: HavenChain,
         path: DepositPath,
         tokenAddress: String?,
-        requiredUnits: BigInteger?,
+        amountUnits: BigInteger?,
     ): String {
         val wallet = walletAddress.trim()
-        return if (path == DepositPath.UNLOCK_TOKEN && tokenAddress != null && requiredUnits != null) {
-            "ethereum:$tokenAddress@${chain.chainId}/transfer?address=$wallet&uint256=$requiredUnits"
+        return if (path == DepositPath.UNLOCK_TOKEN && tokenAddress != null && amountUnits != null) {
+            "ethereum:$tokenAddress@${chain.chainId}/transfer?address=$wallet&uint256=$amountUnits"
         } else {
             "ethereum:$wallet@${chain.chainId}"
         }

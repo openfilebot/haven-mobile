@@ -161,7 +161,10 @@ fun DepositOnboardingPanel(
         }
     }
 
-    val qrPayload = DepositGuide.paymentUri(address, chain, path, tokenAddress, requiredUnits)
+    // Ask only for what is still missing: after a partial deposit the QR
+    // must shrink to the shortfall, not re-request the full requirement.
+    val qrAmount = evaluation.tokenShortfall.takeIf { it > BigInteger.ZERO } ?: requiredUnits
+    val qrPayload = DepositGuide.paymentUri(address, chain, path, tokenAddress, qrAmount)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(

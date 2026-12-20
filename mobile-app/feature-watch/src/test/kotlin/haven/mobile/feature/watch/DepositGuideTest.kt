@@ -129,7 +129,7 @@ class DepositGuideTest {
             chain = HavenChain.BASE_MAINNET,
             path = DepositPath.UNLOCK_TOKEN,
             tokenAddress = "0x2222222222222222222222222222222222222222",
-            requiredUnits = required,
+            amountUnits = required,
         )
         assertEquals(
             "ethereum:0x2222222222222222222222222222222222222222@8453/transfer" +
@@ -141,7 +141,7 @@ class DepositGuideTest {
             chain = HavenChain.ARBITRUM_ONE,
             path = DepositPath.BASE_ASSET,
             tokenAddress = null,
-            requiredUnits = null,
+            amountUnits = null,
         )
         assertEquals("ethereum:0x1111111111111111111111111111111111111111@42161", baseUri)
     }
