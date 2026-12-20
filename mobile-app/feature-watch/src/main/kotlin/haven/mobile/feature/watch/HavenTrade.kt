@@ -51,6 +51,10 @@ object HavenTrade {
     private val rpcs = ConcurrentHashMap<HavenChain, OkHttpEthRpc>()
     private val providers = ConcurrentHashMap<HavenChain, UniswapSdkProvider>()
     private val discoveredPools = ConcurrentHashMap<Pair<HavenChain, String>, PoolKey>()
+    // Token metadata is immutable per contract: the deposit guide polls
+    // balances every few seconds and must not re-ask decimals/symbol each time.
+    private val tokenDecimalsCache = ConcurrentHashMap<Pair<HavenChain, String>, Int>()
+    private val tokenSymbolCache = ConcurrentHashMap<Pair<HavenChain, String>, String>()
 
     fun rpc(chain: HavenChain): OkHttpEthRpc =
         rpcs.getOrPut(chain) {
@@ -104,21 +108,29 @@ object HavenTrade {
             null
         }
 
-    suspend fun tokenDecimals(chain: HavenChain, token: String): Int =
-        withContext(Dispatchers.IO) {
+    suspend fun tokenDecimals(chain: HavenChain, token: String): Int {
+        val key = chain to token.lowercase()
+        tokenDecimalsCache[key]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            // Only successes are cached: caching the 18 fallback after a
+            // transient RPC failure would mis-scale amounts all session.
             runCatching {
                 provider(chain).getSdk(chain.chainId.toInt())
                     .getTokens(listOf(token)).first().decimals
-            }.getOrDefault(18)
+            }.onSuccess { tokenDecimalsCache[key] = it }.getOrDefault(18)
         }
+    }
 
-    suspend fun tokenSymbol(chain: HavenChain, token: String): String =
-        withContext(Dispatchers.IO) {
+    suspend fun tokenSymbol(chain: HavenChain, token: String): String {
+        val key = chain to token.lowercase()
+        tokenSymbolCache[key]?.let { return it }
+        return withContext(Dispatchers.IO) {
             runCatching {
                 provider(chain).getSdk(chain.chainId.toInt())
                     .getTokens(listOf(token)).first().symbol
-            }.getOrNull() ?: "tokens"
+            }.getOrNull()?.also { tokenSymbolCache[key] = it } ?: "tokens"
         }
+    }
 
     /** Native-currency balance of [account] on [chain] (wei). */
     suspend fun nativeBalance(chain: HavenChain, account: String): BigInteger =
