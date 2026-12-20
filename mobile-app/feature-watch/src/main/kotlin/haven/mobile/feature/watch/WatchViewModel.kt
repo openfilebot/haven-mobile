@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -181,6 +182,11 @@ class WatchViewModel @Inject constructor(
     /** Networks the user picked in Settings; trading chain resolution follows these (Arbitrum default). */
     val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** True when the active identity is this device's own (empty, silent-signing) key. */
+    val isDeviceIdentity: StateFlow<Boolean> = walletSession.activeIdentity
+        .map { it?.connector == haven.mobile.core.wallet.WalletSessionImpl.DEVICE_CONNECTOR }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val itemId = MutableStateFlow<String?>(null)
     private val content = MutableStateFlow<ContentState>(ContentState.Idle)

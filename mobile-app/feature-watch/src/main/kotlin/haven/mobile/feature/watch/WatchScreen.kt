@@ -203,6 +203,7 @@ fun WatchScreen(
                     }
                 val walletAddress by viewModel.walletSession.address.collectAsState()
                 val enabledChains by viewModel.enabledChains.collectAsState()
+                val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
 
                 if (pump != null) {
                     // Collective unlocks land without any tap from this reader (the
@@ -227,6 +228,7 @@ fun WatchScreen(
                         walletAddress = walletAddress,
                         enabledChains = enabledChains,
                         onTraded = { viewModel.onPremiereTraded(media) },
+                        isDeviceWallet = isDeviceIdentity,
                         onOpenTradeTab = { navController.openTradeForUnlock(media) },
                     )
                 } else {

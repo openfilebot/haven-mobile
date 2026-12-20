@@ -1993,6 +1993,7 @@ private fun FeedDetailsSheet(
 ) {
     val context = LocalContext.current
     val shuffleNotice by viewModel.shuffleNotice.collectAsState()
+    val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
     val content = ready?.content
     val pumpFacts = media.premiereGate(current = (content as? ContentState.LockedPremiere)?.actual)
     val isPump = !media.feedLocked && pumpFacts != null && !pumpFacts.unlockable
@@ -2017,6 +2018,7 @@ private fun FeedDetailsSheet(
                         // strand the reader on a still-locked page until they guess
                         // to swipe away and back (the full-screen viewer already does).
                         onTraded = { viewModel.onPremiereTraded(media) },
+                        isDeviceWallet = isDeviceIdentity,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

@@ -194,6 +194,8 @@ fun PremiereScreen(
     enabledChains: Set<HavenChain> = emptySet(),
     /** Called when a trade completes so the viewer can re-check the gate and play. */
     onTraded: (() -> Unit)? = null,
+    /** True for the in-app device wallet: it cannot trade, so deposit-guide instead. */
+    isDeviceWallet: Boolean = false,
     /** Jump to the standalone Trade tab with this token pre-selected. */
     onOpenTradeTab: (() -> Unit)? = null,
 ) {
@@ -270,7 +272,23 @@ fun PremiereScreen(
         val tokenAddress = pump.tokenAddress
         if (tokenAddress != null) {
             Spacer(Modifier.height(HavenSpacing.xl))
-            if (wallet != null && walletAddress != null) {
+            if (wallet != null && walletAddress != null && isDeviceWallet) {
+                // This key can't pump: guide the token deposit that makes
+                // the reader a holder when the collective target hits.
+                DepositOnboardingPanel(
+                    address = walletAddress,
+                    chain = pump.chain ?: TradingChains.resolve(pump.chain, enabledChains),
+                    tokenAddress = tokenAddress,
+                    requiredUnits = media.gate?.threshold?.toLong()?.coerceAtLeast(0)
+                        ?.let { java.math.BigInteger.valueOf(it) },
+                    estimatedBaseWei = null,
+                    canTradeFromThisWallet = false,
+                    itemTitle = media.title,
+                    onSatisfied = onTraded,
+                    onRecheck = onRetry,
+                )
+                Spacer(Modifier.height(HavenSpacing.md))
+            } else if (wallet != null && walletAddress != null) {
                 TradePanel(
                     wallet = wallet,
                     address = walletAddress,
