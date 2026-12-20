@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FilterList
@@ -47,7 +46,6 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
@@ -1630,64 +1628,12 @@ private fun FeedAudioStage(
                 },
             )
 
-            val sleepRemaining = sleepDeadlineMs?.let {
-                sleepRemainingMinutes(it, System.currentTimeMillis())
-            }
-            // Icons, not sentences: "Sleep: off / Speed: 1x" was two lines
-            // of text announcing defaults. Values appear only when set.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                IconButton(
-                    onClick = {
-                        onSleepTimerMinutes(
-                            nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
-                        )
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Bedtime,
-                        contentDescription = if (sleepRemaining == null) {
-                            "Sleep timer, off"
-                        } else {
-                            "Sleep timer, $sleepRemaining minutes left"
-                        },
-                        tint = if (sleepRemaining == null) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                if (sleepRemaining != null) {
-                    Text(
-                        text = "${sleepRemaining}m",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                IconButton(onClick = onCyclePlaybackSpeed) {
-                    Icon(
-                        imageVector = Icons.Default.Speed,
-                        contentDescription = "Playback speed ${formatPlaybackSpeed(playbackSpeed)}",
-                        tint = if (playbackSpeed == 1f) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                if (playbackSpeed != 1f) {
-                    Text(
-                        text = formatPlaybackSpeed(playbackSpeed),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
+            SleepSpeedRow(
+                sleepDeadlineMs = sleepDeadlineMs,
+                playbackSpeed = playbackSpeed,
+                onSleepTimerMinutes = onSleepTimerMinutes,
+                onCyclePlaybackSpeed = onCyclePlaybackSpeed,
+            )
 
             if (hasChapters) {
                 val windowStart = if (chapters.size <= TRACK_PREVIEW_LIMIT) {

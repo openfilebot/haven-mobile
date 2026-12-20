@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -38,7 +40,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,7 +71,6 @@ import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.ARTWORK_CARD_TARGET_PX
 import haven.mobile.core.design.component.decodeArtworkBytes
-import haven.mobile.core.design.component.label
 import haven.mobile.core.design.component.notifyArtworkUpdated
 import haven.mobile.core.design.component.rememberArtworkVisual
 import haven.mobile.core.domain.MediaItem
@@ -170,12 +170,7 @@ internal fun AudioPlayerScreen(
                 Spacer(Modifier.width(HavenSpacing.md))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = media.kind.label(),
-                        style = HavenTheme.text.overline,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
+                    // No kind overline: the cover and glyph already say audio.
                     // The watch screen's top bar already shows the album title,
                     // so repeat it here only when this is a different string —
                     // the current track's title on a chaptered album.
@@ -228,37 +223,85 @@ internal fun AudioPlayerScreen(
                 onNext = onSkipNext,
             )
 
-            // Sleep timer: tap cycles Off → 15 → 30 → 45 → 60 → Off. The deadline
-            // lives in PlaybackSession (survives navigating away); an app-scoped
-            // watcher pauses playback at expiry and the chip resets itself.
-            val sleepRemaining = sleepDeadlineMs?.let {
-                sleepRemainingMinutes(it, System.currentTimeMillis())
-            }
-            Row(modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                TextButton(
-                    onClick = {
-                        onSleepTimerMinutes(
-                            nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
-                        )
-                    },
-                ) {
-                    Text(
-                        text = if (sleepRemaining == null) {
-                            "Sleep: off"
-                        } else {
-                            "Sleep: ${sleepRemaining}m left"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Spacer(Modifier.width(HavenSpacing.sm))
-                TextButton(onClick = onCyclePlaybackSpeed) {
-                    Text(
-                        text = "Speed: ${formatPlaybackSpeed(playbackSpeed)}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
+            SleepSpeedRow(
+                sleepDeadlineMs = sleepDeadlineMs,
+                playbackSpeed = playbackSpeed,
+                onSleepTimerMinutes = onSleepTimerMinutes,
+                onCyclePlaybackSpeed = onCyclePlaybackSpeed,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+    }
+}
+
+/**
+ * Sleep + speed as two quiet icons. Values appear only when non-default,
+ * so a song at 1x with no timer shows no text at all. Shared by the feed
+ * stage and the standalone player so both now-playing surfaces agree.
+ */
+@Composable
+internal fun SleepSpeedRow(
+    sleepDeadlineMs: Long?,
+    playbackSpeed: Float,
+    onSleepTimerMinutes: (Int) -> Unit,
+    onCyclePlaybackSpeed: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sleepRemaining = sleepDeadlineMs?.let {
+        sleepRemainingMinutes(it, System.currentTimeMillis())
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        IconButton(
+            onClick = {
+                onSleepTimerMinutes(
+                    nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
+                )
+            },
+        ) {
+            Icon(
+                imageVector = Icons.Default.Bedtime,
+                contentDescription = if (sleepRemaining == null) {
+                    "Sleep timer, off"
+                } else {
+                    "Sleep timer, $sleepRemaining minutes left"
+                },
+                tint = if (sleepRemaining == null) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (sleepRemaining != null) {
+            Text(
+                text = "${sleepRemaining}m",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        IconButton(onClick = onCyclePlaybackSpeed) {
+            Icon(
+                imageVector = Icons.Default.Speed,
+                contentDescription = "Playback speed ${formatPlaybackSpeed(playbackSpeed)}",
+                tint = if (playbackSpeed == 1f) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        if (playbackSpeed != 1f) {
+            Text(
+                text = formatPlaybackSpeed(playbackSpeed),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
