@@ -29,6 +29,8 @@ dependencies {
     // Pipeline transitions go to the log and the diagnostics trail.
     implementation("com.jakewharton.timber:timber:5.0.1")
     implementation(libs.okhttp)
+    // QR codes for the deposit guide (EIP-681 payment URIs).
+    implementation(libs.zxing.core)
     // Uniswap v4 trading (launch-kotlin-sdk, published to mavenLocal).
     implementation(libs.uniswap.sdk)
     implementation(libs.uniswap.sdk.flow)
