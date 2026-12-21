@@ -152,12 +152,13 @@ fun TradePanel(
     val spendDecimals = if (isBuy) 18 else tokenDecimals
     val outSymbol = if (isBuy) tokenSymbol else "ETH"
     val outDecimals = if (isBuy) tokenDecimals else 18
-    val insufficient = spendBalance != null && amount != null && amount > spendBalance
+    val balanceSnapshot = spendBalance
+    val insufficient = balanceSnapshot != null && amount != null && amount > balanceSnapshot
     // A buy that spends every wei fails at broadcast: the swap's gas is
     // paid from the same native balance. Distinct from insufficient so
     // the copy can say "leave gas" instead of "get more (of the same)".
-    val leavesNoGas = isBuy && spendBalance != null && amount != null &&
-        amount <= spendBalance && !buyLeavesGas(spendBalance, amount)
+    val leavesNoGas = isBuy && balanceSnapshot != null && amount != null &&
+        amount <= balanceSnapshot && !buyLeavesGas(balanceSnapshot, amount)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
