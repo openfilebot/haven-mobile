@@ -52,6 +52,7 @@ class LibraryRefreshTest {
             every { address } returns MutableStateFlow("0xabc")
             every { isRestored } returns MutableStateFlow(true)
             every { activeIdentity } returns MutableStateFlow(null)
+            every { deviceBackupConfirmed } returns MutableStateFlow(true)
         }
         val hidden = mockk<HiddenItemsStore> {
             every { hiddenIds } returns flowOf(emptySet())
@@ -67,6 +68,7 @@ class LibraryRefreshTest {
             every { hideSeenInFeed } returns flowOf(true)
             every { feedMediaKinds } returns flowOf(MediaKind.entries.toSet())
             every { enabledChains } returns MutableStateFlow(emptySet())
+            every { tradeEnabledChains } returns MutableStateFlow(emptySet())
             every { libraryDisplayMode } returns flowOf("feed")
         }
         val follow = mockk<haven.mobile.core.cache.mirror.FollowStore> {

@@ -9,7 +9,7 @@
     <color name="haven_surface_dark">#080808</color>
     <color name="haven_amber">#8867FF</color>
 
-    <style name="Theme.Haven" parent="@android:style/Theme.Material3.NoActionBar">
+    <style name="Theme.Haven" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/haven_surface_dark</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

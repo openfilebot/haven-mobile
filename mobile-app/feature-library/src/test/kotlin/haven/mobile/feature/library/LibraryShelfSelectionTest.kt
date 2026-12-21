@@ -84,6 +84,7 @@ class LibraryShelfSelectionTest {
             every { address } returns walletAddressFlow
             every { isRestored } returns MutableStateFlow(true)
             every { activeIdentity } returns MutableStateFlow(null)
+            every { deviceBackupConfirmed } returns MutableStateFlow(true)
         }
         hiddenStore = mockk(relaxed = true) {
             every { hiddenIds } returns hiddenSetFlow
