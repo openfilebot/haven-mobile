@@ -8,8 +8,9 @@ android {
 
     defaultConfig {
         // Golden baseline: Android 16 (API 36) only. No backwards-compat shims,
-        // no desugaring, no AppCompat — every device runs the latest platform,
-        // so edge-to-edge, predictive back and large-screen rules are assumed.
+        // no AppCompat — every device runs the latest platform, so
+        // edge-to-edge, predictive back and large-screen rules are assumed.
+        // (Desugaring is still enabled in :app — foc-cache 0.8.0 requires it.)
         minSdk = 36
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

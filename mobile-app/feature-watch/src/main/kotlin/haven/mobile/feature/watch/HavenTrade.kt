@@ -122,8 +122,8 @@ object HavenTrade {
                     .getTokens(listOf(token)).first()
             }.onSuccess {
                 tokenDecimalsCache[key] = it.decimals
-                tokenSymbolCache[key] = it.symbol
-            }.map { it.decimals to it.symbol }
+                tokenSymbolCache[key] = it.symbol ?: "tokens"
+            }.map { it.decimals to (it.symbol ?: "tokens") }
                 .getOrElse { (cachedDecimals ?: 18) to (cachedSymbol ?: "tokens") }
         }
     }
