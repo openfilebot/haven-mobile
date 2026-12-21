@@ -83,6 +83,7 @@ class LibraryShelfSelectionTest {
         val wallet = mockk<WalletSession> {
             every { address } returns walletAddressFlow
             every { isRestored } returns MutableStateFlow(true)
+            every { activeIdentity } returns MutableStateFlow(null)
         }
         hiddenStore = mockk(relaxed = true) {
             every { hiddenIds } returns hiddenSetFlow

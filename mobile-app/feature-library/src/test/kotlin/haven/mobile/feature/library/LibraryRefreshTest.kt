@@ -51,6 +51,7 @@ class LibraryRefreshTest {
         val wallet = mockk<WalletSession> {
             every { address } returns MutableStateFlow("0xabc")
             every { isRestored } returns MutableStateFlow(true)
+            every { activeIdentity } returns MutableStateFlow(null)
         }
         val hidden = mockk<HiddenItemsStore> {
             every { hiddenIds } returns flowOf(emptySet())
