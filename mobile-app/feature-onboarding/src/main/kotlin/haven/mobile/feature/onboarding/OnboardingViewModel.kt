@@ -102,6 +102,20 @@ class OnboardingViewModel @Inject constructor(
     private var pendingUnlockItems: List<haven.mobile.core.domain.MediaItem> = emptyList()
     private var unlockCheckedFor: String? = null
 
+    /** Address of a device wallet created by this session's connect tap, if any. */
+    private var justCreatedDeviceAddress: String? = null
+
+    /** Holdings are proven: now the holdings-judged XMTP room is worth offering. */
+    private fun offerXmtpJoin() {
+        if (_xmtpStep.value is XmtpStepState.Ready || _xmtpStep.value is XmtpStepState.Skipped ||
+            _xmtpStep.value is XmtpStepState.NeedsJoin || _xmtpStep.value is XmtpStepState.Joining
+        ) return
+        _xmtpStep.value = when {
+            shoutboxRepository.hasSkippedIdentity() -> XmtpStepState.Skipped
+            else -> XmtpStepState.NeedsJoin
+        }
+    }
+
     init {
         viewModelScope.launch {
             walletSession.address.collect { address ->
@@ -120,18 +134,28 @@ class OnboardingViewModel @Inject constructor(
                 } else if (_xmtpStep.value != XmtpStepState.Ready &&
                     _xmtpStep.value != XmtpStepState.Skipped
                 ) {
+                    // Deferred until holdings are proven (see offerXmtpJoin):
+                    // an empty wallet — above all a just-created device key —
+                    // is not asked to join a holdings-judged room on first open.
                     _xmtpStep.value = when {
                         shoutboxRepository.hasStoredIdentity() -> XmtpStepState.Ready
                         // A previous skip sticks: settled immediately, so a
                         // returning user who never wants XMTP lands in Library
                         // on this very pass instead of being re-offered the step.
                         shoutboxRepository.hasSkippedIdentity() -> XmtpStepState.Skipped
-                        else -> XmtpStepState.NeedsJoin
+                        else -> XmtpStepState.Unknown
                     }
                 }
                 if (address != null && unlockCheckedFor != address.lowercase()) {
                     unlockCheckedFor = address.lowercase()
-                    checkLibraryUnlock(address)
+                    if (justCreatedDeviceAddress == address.lowercase()) {
+                        // Created this tap: empty by construction, so the
+                        // holdings check can only time out. Library's
+                        // settle-time sign stays the fallback.
+                        _unlockStep.value = UnlockStepState.None
+                    } else {
+                        checkLibraryUnlock(address)
+                    }
                 }
             }
         }
@@ -183,6 +207,7 @@ class OnboardingViewModel @Inject constructor(
                         item.isEncrypted && !item.feedLocked && epochBucketKey(item) != null
                 }
                 if (localCandidates.all { havenAol.hasCachedKey(it) }) {
+                    offerXmtpJoin()
                     if (_unlockStep.value is UnlockStepState.Checking) {
                         _unlockStep.value = UnlockStepState.None
                     }
@@ -222,6 +247,7 @@ class OnboardingViewModel @Inject constructor(
             if (_unlockStep.value is UnlockStepState.Skipped) return@launch
             val newest = uncached.first()
             pendingUnlockItems = uncached.filter { epochBucketKey(it) == epochBucketKey(newest) }
+            offerXmtpJoin()
             _unlockStep.value = UnlockStepState.NeedsUnlock(pendingUnlockItems.size)
         }
     }
@@ -274,8 +300,10 @@ class OnboardingViewModel @Inject constructor(
         connectJob?.cancel()
         connectJob = viewModelScope.launch {
             _uiState.value = OnboardingUiState.Connecting
+            val existed = walletSession.hasDeviceIdentity()
             val result = walletSession.connectDeviceIdentity()
             val address = result.getOrNull()
+            if (!existed && address != null) justCreatedDeviceAddress = address.lowercase()
             if (result.isSuccess && address != null) {
                 _uiState.value = OnboardingUiState.Connected(address)
             } else {

@@ -201,8 +201,11 @@ class LibraryViewModel @Inject constructor(
         .map { it?.connector == haven.mobile.core.wallet.WalletSessionImpl.DEVICE_CONNECTOR }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
-    /** Networks enabled in Settings; trading chain resolution follows these (Arbitrum default). */
-    val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
+    /** False until the device wallet's recovery phrase is backed up. */
+    val deviceBackupConfirmed: StateFlow<Boolean> = walletSession.deviceBackupConfirmed
+
+    /** Trade/deposit chain set: the reader's explicit Settings pick, or empty (Arbitrum default). */
+    val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.tradeEnabledChains
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
     /** Media kinds the feed shows (Settings); every kind by default. */

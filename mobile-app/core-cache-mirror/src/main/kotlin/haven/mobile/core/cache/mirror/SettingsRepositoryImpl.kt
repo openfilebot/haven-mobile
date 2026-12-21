@@ -58,6 +58,12 @@ internal fun parseEnabledChains(raw: String?): Set<HavenChain> =
         ?.takeIf { it.isNotEmpty() }
         ?: setOf(HavenChain.ETH_SEPOLIA)
 
+/** True when [raw] holds at least one parseable chain — a real stored selection. */
+internal fun parseEnabledChainsExplicit(raw: String?): Boolean =
+    raw?.split(",")
+        ?.mapNotNull { name -> HavenChain.entries.firstOrNull { it.name == name.trim() } }
+        ?.isNotEmpty() == true
+
 /**
  * Parses a stored media-kind list. Missing, empty or unreadable reads as every kind:
  * a stored value that no longer parses must not leave the feed showing nothing.
@@ -189,6 +195,15 @@ class SettingsRepositoryImpl @Inject constructor(
                 // stored value that no longer parses must not leave a reader with nothing
                 // checked and no explanation.
                 parseEnabledChains(raw)
+            }
+        }
+
+    override val enabledChainsExplicit: Flow<Boolean> =
+        walletSession.address.flatMapLatest { address ->
+            val lower = address?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+            context.settingsDataStore.data.map { prefs ->
+                val raw = prefs[keyFor(CHAINS_BASE, lower)] ?: prefs[legacyKeyFor(CHAINS_BASE)]
+                parseEnabledChainsExplicit(raw)
             }
         }
 

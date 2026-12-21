@@ -5,13 +5,15 @@ import haven.mobile.core.domain.HavenChain
 /**
  * Chain selection for in-app trading.
  *
- * Trading is chain-agnostic: it follows the networks the user picked in
- * Settings (`SettingsRepository.enabledChains`, the same set that gates
- * membership checks), preferring the gate token's own chain when that chain
- * is enabled. **Arbitrum is the default** whenever nothing else applies
- * (no enabled chains yet, or the token's chain isn't among them and Arbitrum
- * itself isn't enabled either — the resolver still lands on Arbitrum, and
- * the trade panel always offers it).
+ * Trading follows the networks the user explicitly picked in Settings
+ * (`SettingsRepository.tradeEnabledChains` — deliberately not the
+ * gate-check `enabledChains`, whose Sepolia fallback on a fresh install
+ * is a membership-check default, not a trade choice), preferring the gate
+ * token's own chain when that chain is enabled. **Arbitrum is the
+ * default** whenever nothing else applies (no explicit pick yet, or the
+ * token's chain isn't among them and Arbitrum itself isn't enabled
+ * either — the resolver still lands on Arbitrum, and the trade panel
+ * always offers it).
  */
 object TradingChains {
     val DEFAULT: HavenChain = HavenChain.ARBITRUM_ONE

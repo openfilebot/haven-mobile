@@ -133,6 +133,7 @@ fun LibraryScreen(
     val walletAddress by viewModel.walletAddress.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
     val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
+    val deviceBackupConfirmed by viewModel.deviceBackupConfirmed.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
     var tradeItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -612,6 +613,8 @@ fun LibraryScreen(
                                         estimatedBaseWei = null,
                                         canTradeFromThisWallet = false,
                                         itemTitle = item.title,
+                                        showBackupReminder = !deviceBackupConfirmed,
+                                        onOpenBackup = { navController.navigate("settings") },
                                         onSatisfied = {
                                             tradeItem = null
                                             viewModel.refresh(userInitiated = true)

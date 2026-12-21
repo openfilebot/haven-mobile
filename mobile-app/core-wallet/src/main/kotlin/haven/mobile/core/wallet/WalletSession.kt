@@ -67,6 +67,9 @@ interface WalletSession {
     suspend fun connectDeviceIdentity(): Result<String> =
         Result.failure(UnsupportedOperationException("device identity not supported by this session"))
 
+    /** True when a device wallet already exists (vs. one about to be created empty). */
+    suspend fun hasDeviceIdentity(): Boolean = false
+
     /**
      * The active device identity's 12 recovery words. Callers must have
      * confirmed the device screen lock first and must show the result only

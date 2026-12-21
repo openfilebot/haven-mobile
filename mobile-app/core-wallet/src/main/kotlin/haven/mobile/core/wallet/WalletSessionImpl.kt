@@ -512,6 +512,8 @@ class WalletSessionImpl @Inject constructor(
         return connect()
     }
 
+    override suspend fun hasDeviceIdentity(): Boolean = deviceWallet.hasWallet()
+
     override suspend fun connectDeviceIdentity(): Result<String> {
         val address = runCatching { deviceWallet.ensureCreated() }
             .getOrElse { return Result.failure(it) }

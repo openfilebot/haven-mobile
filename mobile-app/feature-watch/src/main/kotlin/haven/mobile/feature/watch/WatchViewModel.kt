@@ -180,7 +180,7 @@ class WatchViewModel @Inject constructor(
 ) : ViewModel() {
 
     /** Networks the user picked in Settings; trading chain resolution follows these (Arbitrum default). */
-    val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
+    val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.tradeEnabledChains
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** True when the active identity is this device's own (empty, silent-signing) key. */

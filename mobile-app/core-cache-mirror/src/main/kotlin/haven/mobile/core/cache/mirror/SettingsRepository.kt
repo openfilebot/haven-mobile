@@ -80,6 +80,26 @@ interface SettingsRepository {
     val enabledChains: Flow<Set<HavenChain>>
 
     /**
+     * True only when the reader actually picked chains in Settings (a stored
+     * value exists and parses). False on a fresh install, where
+     * [enabledChains] is just the Sepolia gate-check fallback. Trading must
+     * not read that fallback as a deliberate Sepolia trade choice.
+     * Defaulted so lightweight fakes need not implement it.
+     */
+    val enabledChainsExplicit: Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(false)
+
+    /**
+     * The chain set trade/deposit resolution may use: the reader's pick when
+     * they made one, empty (resolver defaults apply) when they never did.
+     * Gate checking keeps using [enabledChains] and its Sepolia fallback.
+     */
+    val tradeEnabledChains: Flow<Set<HavenChain>>
+        get() = kotlinx.coroutines.flow.combine(enabledChains, enabledChainsExplicit) { chains, explicit ->
+            if (explicit) chains else emptySet()
+        }
+
+    /**
      * The XMTP shoutbox room URL this wallet's chats resolve to. Per-wallet
      * scoped like the feed settings. Defaults to the public web3-desktop
      * room; normalization (scheme/host/path rules) happens at use in

@@ -203,7 +203,7 @@ class TradeViewModel @Inject constructor(
     settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
-    val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
+    val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.tradeEnabledChains
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** True once the device identity's recovery phrase was confirmed backed up. */

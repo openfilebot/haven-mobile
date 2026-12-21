@@ -52,6 +52,17 @@ class ScopedSettingsTest {
     }
 
     @Test
+    fun `explicit chains only when a stored selection parses`() {
+        // Fresh install / unreadable: the Sepolia above is a fallback, not a choice.
+        assertEquals(false, parseEnabledChainsExplicit(null))
+        assertEquals(false, parseEnabledChainsExplicit(""))
+        assertEquals(false, parseEnabledChainsExplicit("NOPE"))
+        // A deliberate Sepolia pick is still a choice.
+        assertEquals(true, parseEnabledChainsExplicit("ETH_SEPOLIA"))
+        assertEquals(true, parseEnabledChainsExplicit("BASE_MAINNET"))
+    }
+
+    @Test
     fun `stored chains parse back to the selection`() {
         assertEquals(
             setOf(HavenChain.ETH_MAINNET, HavenChain.BASE_MAINNET),
