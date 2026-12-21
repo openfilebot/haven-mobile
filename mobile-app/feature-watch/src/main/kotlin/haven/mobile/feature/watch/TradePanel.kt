@@ -82,8 +82,9 @@ fun TradePanel(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(tokenAddress, chain) {
-        tokenDecimals = HavenTrade.tokenDecimals(chain, tokenAddress)
-        tokenSymbol = HavenTrade.tokenSymbol(chain, tokenAddress)
+        val metadata = HavenTrade.tokenMetadata(chain, tokenAddress)
+        tokenDecimals = metadata.first
+        tokenSymbol = metadata.second
     }
     LaunchedEffect(tokenAddress, chain, isBuy, address, balanceTick) {
         spendBalance = runCatching {

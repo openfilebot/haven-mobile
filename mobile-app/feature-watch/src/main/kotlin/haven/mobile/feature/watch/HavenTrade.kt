@@ -108,29 +108,31 @@ object HavenTrade {
             null
         }
 
-    suspend fun tokenDecimals(chain: HavenChain, token: String): Int {
+    /** Decimals and symbol in one SDK read: asking separately doubled the RPC cost of every first check. */
+    suspend fun tokenMetadata(chain: HavenChain, token: String): Pair<Int, String> {
         val key = chain to token.lowercase()
-        tokenDecimalsCache[key]?.let { return it }
+        val cachedDecimals = tokenDecimalsCache[key]
+        val cachedSymbol = tokenSymbolCache[key]
+        if (cachedDecimals != null && cachedSymbol != null) return cachedDecimals to cachedSymbol
         return withContext(Dispatchers.IO) {
-            // Only successes are cached: caching the 18 fallback after a
+            // Only successes are cached: caching the fallbacks after a
             // transient RPC failure would mis-scale amounts all session.
             runCatching {
                 provider(chain).getSdk(chain.chainId.toInt())
-                    .getTokens(listOf(token)).first().decimals
-            }.onSuccess { tokenDecimalsCache[key] = it }.getOrDefault(18)
+                    .getTokens(listOf(token)).first()
+            }.onSuccess {
+                tokenDecimalsCache[key] = it.decimals
+                tokenSymbolCache[key] = it.symbol
+            }.map { it.decimals to it.symbol }
+                .getOrElse { (cachedDecimals ?: 18) to (cachedSymbol ?: "tokens") }
         }
     }
 
-    suspend fun tokenSymbol(chain: HavenChain, token: String): String {
-        val key = chain to token.lowercase()
-        tokenSymbolCache[key]?.let { return it }
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                provider(chain).getSdk(chain.chainId.toInt())
-                    .getTokens(listOf(token)).first().symbol
-            }.getOrNull()?.also { tokenSymbolCache[key] = it } ?: "tokens"
-        }
-    }
+    suspend fun tokenDecimals(chain: HavenChain, token: String): Int =
+        tokenMetadata(chain, token).first
+
+    suspend fun tokenSymbol(chain: HavenChain, token: String): String =
+        tokenMetadata(chain, token).second
 
     /** Native-currency balance of [account] on [chain] (wei). */
     suspend fun nativeBalance(chain: HavenChain, account: String): BigInteger =

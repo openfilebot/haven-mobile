@@ -132,6 +132,8 @@ object DepositGuide {
                 id = DepositStepId.TOKEN,
                 title = "Deposit the unlock token",
                 detail = when {
+                    token == null && snapshot.rpcError != null ->
+                        "Can't check the token balance yet — we'll keep checking automatically."
                     token == null -> "Checking token balance…"
                     unlockSatisfied -> "Received ${HavenTrade.formatAmount(token, snapshot.tokenDecimals)} ${snapshot.tokenSymbol} — requirement met."
                     else -> "Have ${HavenTrade.formatAmount(token, snapshot.tokenDecimals)} ${snapshot.tokenSymbol}; " +

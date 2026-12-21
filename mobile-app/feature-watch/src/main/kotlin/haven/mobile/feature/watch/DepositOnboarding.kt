@@ -34,8 +34,55 @@ import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.component.MonoIdentifier
 import haven.mobile.core.design.component.QrCode
 import haven.mobile.core.domain.HavenChain
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.math.BigInteger
+
+/** Hard deadline for one deposit check: past this the panel reports the failure instead of spinning. */
+internal const val DEPOSIT_CHECK_TIMEOUT_MS: Long = 15_000
+
+/**
+ * One deposit snapshot from four independent reads, run concurrently and
+ * bounded by [timeoutMs]. A read that fails or hangs costs only its own
+ * field: balances that did answer are kept, and the first failure becomes
+ * the snapshot's [DepositSnapshot.rpcError] instead of discarding the rest.
+ */
+internal suspend fun fetchDepositSnapshot(
+    timeoutMs: Long = DEPOSIT_CHECK_TIMEOUT_MS,
+    native: suspend () -> BigInteger,
+    token: suspend () -> BigInteger?,
+    metadata: suspend () -> Pair<Int, String>,
+    block: suspend () -> BigInteger?,
+): DepositSnapshot {
+    val completed = withTimeoutOrNull(timeoutMs) {
+        coroutineScope {
+            val nativeResult = async { runCatching { native() } }
+            val tokenResult = async { runCatching { token() } }
+            val metadataResult = async { runCatching { metadata() } }
+            val blockResult = async { runCatching { block() } }
+            val nativeRead = nativeResult.await()
+            val tokenRead = tokenResult.await()
+            val metadataRead = metadataResult.await()
+            val blockRead = blockResult.await()
+            val firstError = listOf(nativeRead, tokenRead, metadataRead, blockRead)
+                .firstNotNullOfOrNull { it.exceptionOrNull() }
+            DepositSnapshot(
+                nativeWei = nativeRead.getOrNull(),
+                tokenUnits = tokenRead.getOrNull(),
+                tokenDecimals = metadataRead.getOrNull()?.first ?: 18,
+                tokenSymbol = metadataRead.getOrNull()?.second ?: "tokens",
+                rpcError = firstError?.let { friendlyDepositRpcError(it) },
+                blockNumber = blockRead.getOrNull(),
+            )
+        }
+    }
+    return completed ?: DepositSnapshot(
+        rpcError = friendlyDepositRpcError(IOException("timeout")),
+    )
+}
 
 /**
  * Intent-triggered deposit onboarding for an empty in-app (device) wallet —
@@ -98,40 +145,41 @@ fun DepositOnboardingPanel(
         while (true) {
             if (!first || manualNonce > 0 || snapshot.nativeWei == null) {
                 checking = true
-                val result = runCatching {
-                    val native = HavenTrade.nativeBalance(chain, address)
-                    val decimals = if (tokenAddress != null) {
-                        HavenTrade.tokenDecimals(chain, tokenAddress)
-                    } else {
-                        18
-                    }
-                    val symbol = if (tokenAddress != null) {
-                        HavenTrade.tokenSymbol(chain, tokenAddress)
-                    } else {
-                        "tokens"
-                    }
-                    val token = if (tokenAddress != null) {
-                        HavenTrade.tokenBalance(chain, tokenAddress, address)
-                    } else {
-                        null
-                    }
-                    DepositSnapshot(
-                        nativeWei = native,
-                        tokenUnits = token,
-                        tokenDecimals = decimals,
-                        tokenSymbol = symbol,
-                        blockNumber = runCatching { HavenTrade.latestBlock(chain) }.getOrNull(),
-                    )
-                }
-                result.onSuccess {
-                    snapshot = it
-                    failures = 0
-                    lastCheckedAt = System.currentTimeMillis()
-                }.onFailure { error ->
+                val fresh = fetchDepositSnapshot(
+                    native = { HavenTrade.nativeBalance(chain, address) },
+                    token = {
+                        if (tokenAddress != null) {
+                            HavenTrade.tokenBalance(chain, tokenAddress, address)
+                        } else {
+                            null
+                        }
+                    },
+                    metadata = {
+                        if (tokenAddress != null) {
+                            HavenTrade.tokenMetadata(chain, tokenAddress)
+                        } else {
+                            18 to "tokens"
+                        }
+                    },
+                    block = { HavenTrade.latestBlock(chain) },
+                )
+                // Keep balances/metadata an earlier check already proved:
+                // one failed read must not blank out the rest of the panel.
+                val keepMetadata = fresh.tokenSymbol == "tokens" && snapshot.tokenSymbol != "tokens"
+                snapshot = fresh.copy(
+                    nativeWei = fresh.nativeWei ?: snapshot.nativeWei,
+                    tokenUnits = fresh.tokenUnits ?: snapshot.tokenUnits.takeIf { tokenAddress != null },
+                    tokenDecimals = if (keepMetadata) snapshot.tokenDecimals else fresh.tokenDecimals,
+                    tokenSymbol = if (keepMetadata) snapshot.tokenSymbol else fresh.tokenSymbol,
+                    blockNumber = fresh.blockNumber ?: snapshot.blockNumber,
+                )
+                if (fresh.rpcError != null) {
                     failures += 1
-                    snapshot = snapshot.copy(
-                        rpcError = friendlyDepositRpcError(error),
-                    )
+                } else {
+                    failures = 0
+                }
+                if (fresh.nativeWei != null || fresh.tokenUnits != null) {
+                    lastCheckedAt = System.currentTimeMillis()
                 }
                 checking = false
             }

@@ -139,6 +139,9 @@ class OkHttpEthRpc(
         val sharedClient: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            // Overall deadline per attempt: connect+read alone let a slow
+            // endpoint hold a balance check for minutes across fallbacks.
+            .callTimeout(20, TimeUnit.SECONDS)
             .build()
     }
 }
