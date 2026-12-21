@@ -13,11 +13,11 @@ import androidx.compose.ui.unit.dp
  * like a web view. Still restrained — nothing here is a pill except deliberate chips.
  */
 val HavenShapes: Shapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(36.dp),
 )
 
 /**
@@ -58,8 +58,9 @@ object HavenElevation {
 }
 
 /**
- * Motion tokens — Material 3 easing, not the web's expo curves. Phone motion is short and
- * spatial: things enter from where they came from and leave the same way.
+ * Motion tokens. The theme's [androidx.compose.material3.MotionScheme.expressive]
+ * springs drive stock components; these easings/durations are for bespoke
+ * transitions that need explicit curves.
  */
 object HavenMotion {
     /** Standard: most transitions. */

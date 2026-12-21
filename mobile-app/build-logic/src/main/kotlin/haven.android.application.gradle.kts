@@ -7,14 +7,10 @@ android {
     compileSdkMinor = 1
 
     defaultConfig {
-        minSdk = 26
-        // 36 (Android 16): Play's current floor. Verified by CI's startup-smoke
-        // job on an API 36 emulator (crash-free launch, deep links resolve).
-        // The app holds no orientation lock, starts no exact alarms and starts
-        // its media service only from foreground user action — the 35/36
-        // behaviour changes (enforced edge-to-edge — already handled, default
-        // predictive back — Navigation 2.9 handles it, large-screen orientation
-        // rules) have no surface here.
+        // Golden baseline: Android 16 (API 36) only. No backwards-compat shims,
+        // no desugaring, no AppCompat — every device runs the latest platform,
+        // so edge-to-edge, predictive back and large-screen rules are assumed.
+        minSdk = 36
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

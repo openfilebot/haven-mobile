@@ -251,6 +251,7 @@ fun HavenApp(
                         destinations = destinations,
                         currentRoute = currentRoute,
                         onSelect = { destination -> navController.switchTab(destination) },
+                        forceBottomBar = true,
                         avatarContent = {
                             val active = identityState.active
                             if (active != null) {

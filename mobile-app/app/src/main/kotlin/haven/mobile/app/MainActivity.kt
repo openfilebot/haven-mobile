@@ -164,7 +164,7 @@ class MainActivity : ComponentActivity() {
                 ?: filesDir.resolve("haven_crash.log")).takeIf { it.exists() } ?: return
             val text = crashLog.readText().take(4000)
             crashLog.delete()
-            androidx.appcompat.app.AlertDialog.Builder(this)
+            android.app.AlertDialog.Builder(this)
                 .setTitle("OpenFileBot recovered from a crash")
                 // First thing back after a crash: reassurance, not a 4000-char trace.
                 // The full log still rides along on Share for whoever debugs it.

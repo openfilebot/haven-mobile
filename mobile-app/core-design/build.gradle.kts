@@ -15,4 +15,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines)
     // QrCode component (deposits, WalletConnect pairing).
     implementation(libs.zxing.core)
+    implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
+    implementation(libs.androidx.compose.material3.adaptive)
+    implementation(libs.androidx.compose.material3.adaptive.layout)
 }

@@ -1,7 +1,10 @@
 package haven.mobile.core.design
 
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,43 +15,34 @@ import haven.mobile.core.design.color.HavenVoidScheme
 import haven.mobile.core.design.color.LocalHavenAccents
 
 /**
- * The app theme. Wraps `MaterialTheme` so every stock Material 3 component inherits the
- * brand automatically, and layers on the roles Material has no slot for
- * ([HavenTheme.accents], [HavenTheme.text], [HavenTheme.spacing]).
+ * Golden theme: Material 3 Expressive, dark only, brand-fixed colour.
  *
- * Dark only. Haven is a viewer, and a media library reads better on the void ground than
- * on paper; there is no light theme and no in-app choice — the OS setting is ignored.
- *
- * Deliberately no dynamic color (Material You). Cache residency, attestation trust and the
- * four network hues all *encode meaning*; letting the wallpaper repaint them would make a
- * failed attestation badge indistinguishable from a verified one on some devices.
+ * Expressive gives springy motion ([MotionScheme.expressive]) and the larger,
+ * morph-ready shape scale in [HavenShapes]; every screen inherits both without
+ * per-screen wiring. Colour stays brand-fixed (no Material You wallpaper
+ * tint): cache residency, attestation and network hues encode meaning, so the
+ * wallpaper must never repaint them.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HavenTheme(
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = HavenVoidScheme
-    val accents = HavenAccents.Void
-
     CompositionLocalProvider(
-        LocalHavenAccents provides accents,
+        LocalHavenAccents provides HavenAccents.Void,
         LocalHavenTextStyles provides HavenTextStyles.Default,
-        // One ripple definition for the whole app, tinted by the scheme rather than grey.
         LocalIndication provides ripple(),
     ) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = HavenTypography,
+        MaterialExpressiveTheme(
+            colorScheme = HavenVoidScheme,
+            motionScheme = MotionScheme.expressive(),
             shapes = HavenShapes,
+            typography = HavenTypography,
             content = content,
         )
     }
 }
 
-/**
- * Token accessors. `HavenTheme.accents.cacheCached` reads the same way as
- * `MaterialTheme.colorScheme.primary`, which is the point — one obvious place to look.
- */
 object HavenTheme {
     val accents: HavenAccents
         @Composable @ReadOnlyComposable get() = LocalHavenAccents.current
@@ -60,7 +54,6 @@ object HavenTheme {
 
     val elevation: HavenElevation get() = HavenElevation
 
-    /** Convenience: the mono style already coloured for secondary emphasis. */
     val monoMuted: TextStyle
         @Composable @ReadOnlyComposable
         get() = LocalHavenTextStyles.current.mono.copy(

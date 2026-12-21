@@ -39,7 +39,7 @@ backed up off it.
 
 ## Build
 
-Requirements: JDK 17 and the Android SDK (compileSdk 37; minSdk 26,
+Requirements: JDK 17 and the Android SDK (compileSdk 37; minSdk 36,
 targetSdk 36).
 
 ```bash

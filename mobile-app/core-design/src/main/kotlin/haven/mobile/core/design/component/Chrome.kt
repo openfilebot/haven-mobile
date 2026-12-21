@@ -13,15 +13,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuite
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItemColors
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,7 +62,7 @@ data class HavenDestination(
     val isAvatar: Boolean = false,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HavenTopBar(
     title: String,
@@ -67,7 +72,7 @@ fun HavenTopBar(
     transparent: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
-    TopAppBar(
+    MediumFlexibleTopAppBar(
         modifier = modifier,
         title = {
             Column {
@@ -118,19 +123,55 @@ fun HavenNavigationBar(
     onSelect: (HavenDestination) -> Unit,
     modifier: Modifier = Modifier,
     avatarContent: (@Composable () -> Unit)? = null,
+    forceBottomBar: Boolean = false,
 ) {
+    val adaptiveInfo = currentWindowAdaptiveInfo()
+    val layoutType = if (forceBottomBar) {
+        NavigationSuiteType.NavigationBar
+    } else {
+        NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
+    }
+    val itemColors = NavigationSuiteItemColors(
+        navigationBarItemColors = NavigationBarItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        navigationRailItemColors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        navigationDrawerItemColors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    )
     Column(modifier = modifier) {
-        HorizontalDivider(
-            thickness = HavenSpacing.hairline,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-        NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
+        if (layoutType == NavigationSuiteType.NavigationBar) {
+            HorizontalDivider(
+                thickness = HavenSpacing.hairline,
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+        }
+        NavigationSuite(
+            layoutType = layoutType,
+            colors = NavigationSuiteDefaults.colors(
+                navigationBarContainerColor = MaterialTheme.colorScheme.surface,
+                navigationRailContainerColor = MaterialTheme.colorScheme.surface,
+                navigationDrawerContainerColor = MaterialTheme.colorScheme.surface,
+            ),
         ) {
             destinations.forEach { destination ->
                 val selected = currentRoute == destination.route
-                NavigationBarItem(
+                item(
                     selected = selected,
                     onClick = { onSelect(destination) },
                     icon = {
@@ -145,13 +186,7 @@ fun HavenNavigationBar(
                     },
                     label = { Text(destination.label, maxLines = 1) },
                     alwaysShowLabel = true,
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
+                    colors = itemColors,
                 )
             }
         }
