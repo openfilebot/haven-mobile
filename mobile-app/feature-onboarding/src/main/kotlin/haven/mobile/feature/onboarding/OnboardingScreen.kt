@@ -34,6 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -498,6 +501,7 @@ fun OnboardingScreen(
 private fun ConnectingStatus(viewModel: OnboardingViewModel) {
     val pairingUri by viewModel.pairingUri.collectAsState()
     val context = LocalContext.current
+    var showQr by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -515,17 +519,19 @@ private fun ConnectingStatus(viewModel: OnboardingViewModel) {
         }
         if (pairingUri != null) {
             Spacer(Modifier.height(HavenSpacing.md))
-            QrCode(
-                payload = pairingUri!!,
-                contentDescription = "QR code to connect a wallet with WalletConnect",
-            )
-            Spacer(Modifier.height(HavenSpacing.sm))
             Text(
-                text = "Scan this with a wallet on another device, tap below to pick a wallet here, " +
+                text = "Tap below to open MetaMask or another wallet on this device, " +
                     "or copy the connection link into any WalletConnect wallet.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (showQr) {
+                Spacer(Modifier.height(HavenSpacing.sm))
+                QrCode(
+                    payload = pairingUri!!,
+                    contentDescription = "QR code to connect a wallet with WalletConnect",
+                )
+            }
             Row {
                 TextButton(onClick = {
                     try {
@@ -559,6 +565,9 @@ private fun ConnectingStatus(viewModel: OnboardingViewModel) {
                     ).show()
                 }) {
                     Text("Copy link")
+                }
+                TextButton(onClick = { showQr = !showQr }) {
+                    Text(if (showQr) "Hide QR" else "QR for another device")
                 }
             }
         }
