@@ -38,8 +38,8 @@ fun QrCode(
             MultiFormatWriter().encode(
                 payload,
                 BarcodeFormat.QR_CODE,
-                512,
-                512,
+                1,
+                1,
                 mapOf(
                     EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
                     EncodeHintType.MARGIN to 2,
@@ -48,6 +48,7 @@ fun QrCode(
             )
         }.getOrNull()
     }
+    // Matrix is module-resolution (~30-80 cells), so draw cost is tiny.
     Box(
         modifier = modifier
             .background(Color.White, RoundedCornerShape(16.dp))
