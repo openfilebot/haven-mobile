@@ -561,6 +561,8 @@ fun LibraryScreen(
                                 onToggleFilters = { headerExpanded = !headerExpanded },
                                 filtersHighlighted = headerExpanded || filtersActive,
                                 onOpenShelf = { viewModel.openShelf() },
+                                onHideItem = { viewModel.hideItem(it.id) },
+                                onBlockOwner = { viewModel.blockOwner(it.owner) },
                             )
                         }
                     }

@@ -118,6 +118,7 @@ class LibraryShelfSelectionTest {
             hiddenItems = hiddenStore,
             favouritesStore = favourites,
             followStore = follow,
+            blockedOwnersStore = mockk<haven.mobile.core.cache.mirror.BlockedOwnersStore> { every { blockedOwners } returns flowOf(emptySet()) },
             seenStore = seen,
             settingsRepository = settings,
             offlinePackEngine = engine,
