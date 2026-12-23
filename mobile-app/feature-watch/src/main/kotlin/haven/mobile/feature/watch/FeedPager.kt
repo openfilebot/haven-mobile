@@ -185,6 +185,10 @@ fun FeedPager(
     // Switches from the full-screen feed pager into the Archive Shelf (grid/list browse
     // + batch offline pack staging). Null hides the rail button.
     onOpenShelf: (() -> Unit)? = null,
+    // Details-sheet ("i") content actions, owned by the library: hiding persists
+    // the item id, blocking persists the uploader and drops their items.
+    onHideItem: (MediaItem) -> Unit = {},
+    onBlockOwner: (MediaItem) -> Unit = {},
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val watchState by viewModel.uiState.collectAsState()
@@ -393,6 +397,16 @@ fun FeedPager(
                     onTrade(item)
                 },
                 followedOwners = followedOwners,
+                chromeVisible = chromeVisible,
+                onToggleChrome = onToggleChrome,
+                onHideItem = { item ->
+                    onHideItem(item)
+                    detailsItem = null
+                },
+                onBlockOwner = { item ->
+                    onBlockOwner(item)
+                    detailsItem = null
+                },
             )
         }
     }
@@ -1944,6 +1958,10 @@ private fun FeedDetailsSheet(
     onClose: () -> Unit,
     onBuyToUnlock: ((MediaItem) -> Unit)? = null,
     followedOwners: Set<String> = emptySet(),
+    chromeVisible: Boolean = true,
+    onToggleChrome: () -> Unit = {},
+    onHideItem: (MediaItem) -> Unit = {},
+    onBlockOwner: (MediaItem) -> Unit = {},
 ) {
     val context = LocalContext.current
     val shuffleNotice by viewModel.shuffleNotice.collectAsState()
@@ -1952,6 +1970,48 @@ private fun FeedDetailsSheet(
     val pumpFacts = media.premiereGate(current = (content as? ContentState.LockedPremiere)?.actual)
     val isPump = !media.feedLocked && pumpFacts != null && !pumpFacts.unlockable
     val effectiveKind = (content as? ContentState.Ready)?.presentationKind ?: media.kind
+
+    // Always available from the "i" sheet, whatever state the item is in:
+    // immersive toggle (closes the sheet so the pure-media mode takes effect),
+    // hide this item, and block its uploader (two taps, confirmed inline).
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = {
+                    onToggleChrome()
+                    onClose()
+                },
+            ) {
+                Text(if (chromeVisible) "Immersive mode" else "Show controls")
+            }
+            Spacer(Modifier.width(HavenSpacing.sm))
+            OutlinedButton(onClick = { onHideItem(media) }) {
+                Text(if (effectiveKind == MediaKind.VIDEO) "Hide this video" else "Hide this item")
+            }
+        }
+        val isOwn = walletAddress != null && media.owner.equals(walletAddress, ignoreCase = true)
+        if (!isOwn) {
+            var confirmingBlock by remember { mutableStateOf(false) }
+            if (confirmingBlock) {
+                Text(
+                    text = "Block ${shortAddress(media.owner)}? You won't see their content anymore.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = HavenSpacing.sm),
+                )
+                Row(modifier = Modifier.padding(top = HavenSpacing.xs)) {
+                    TextButton(onClick = { onBlockOwner(media) }) { Text("Block uploader") }
+                    TextButton(onClick = { confirmingBlock = false }) { Text("Cancel") }
+                }
+            } else {
+                TextButton(onClick = { confirmingBlock = true }) { Text("Block uploader") }
+            }
+        }
+    }
 
     when {
         isPump || content is ContentState.LockedPremiere -> {

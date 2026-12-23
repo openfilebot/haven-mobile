@@ -80,6 +80,7 @@ class LibraryRefreshTest {
             hiddenItems = hidden,
             favouritesStore = favourites,
             followStore = follow,
+            blockedOwnersStore = mockk<haven.mobile.core.cache.mirror.BlockedOwnersStore> { every { blockedOwners } returns flowOf(emptySet()) },
             seenStore = seen,
             settingsRepository = settings,
         )

@@ -196,6 +196,16 @@ class LibraryFilterTest {
         )
     }
 
+    @Test
+    fun `blocked publishers leave the feed entirely`() {
+        val blocked = item(id = "b", title = "B", kind = MediaKind.VIDEO, day = 5, owner = "0xAAA")
+        val plain = item(id = "p", title = "P", kind = MediaKind.VIDEO, day = 6, owner = "0xBBB")
+        assertEquals(
+            listOf("p"),
+            applyFilters(listOf(blocked, plain), filters(blockedOwners = setOf("0xaaa"))).map { it.id },
+        )
+    }
+
     private fun filters(
         query: String = "",
         category: LibraryCategory = LibraryCategory.ALL,
@@ -209,6 +219,7 @@ class LibraryFilterTest {
         hideSeen: Boolean = false,
         followingOnly: Boolean = false,
         followedOwners: Set<String> = emptySet(),
+        blockedOwners: Set<String> = emptySet(),
     ) = Filters(
         query = query,
         category = category,
@@ -222,6 +233,7 @@ class LibraryFilterTest {
         hideSeen = hideSeen,
         followingOnly = followingOnly,
         followedOwners = followedOwners,
+        blockedOwners = blockedOwners,
     )
 
     @Test

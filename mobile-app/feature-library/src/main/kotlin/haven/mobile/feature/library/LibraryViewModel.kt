@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.cache.mirror.FavouritesStore
+import haven.mobile.core.cache.mirror.BlockedOwnersStore
 import haven.mobile.core.cache.mirror.FollowStore
 import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
@@ -141,6 +142,8 @@ internal data class Filters(
     val followingOnly: Boolean = false,
     /** Lowercased publisher addresses this wallet follows (local bookmarks). */
     val followedOwners: Set<String> = emptySet(),
+    /** Lowercased publisher addresses blocked from the details sheet; their items leave the feed. */
+    val blockedOwners: Set<String> = emptySet(),
 )
 
 // @Inject lives on the primary constructor (which keeps its test-friendly
@@ -155,6 +158,7 @@ class LibraryViewModel @Inject constructor(
     private val hiddenItems: HiddenItemsStore,
     private val favouritesStore: FavouritesStore,
     private val followStore: FollowStore,
+    private val blockedOwnersStore: BlockedOwnersStore,
     private val seenStore: SeenStore,
     private val settingsRepository: SettingsRepository,
     private val offlinePackEngine: OfflinePackEngine? = null,
@@ -182,6 +186,10 @@ class LibraryViewModel @Inject constructor(
 
     /** Publisher addresses the reader follows on this device (local bookmarks). */
     private val followedOwners: StateFlow<Set<String>> = followStore.followedOwners
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    /** Publisher addresses blocked from the details sheet; their items never reach the feed. */
+    private val blockedOwners: StateFlow<Set<String>> = blockedOwnersStore.blockedOwners
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
     /** Holdings-only feed switch (Settings); when on, locked rows never reach the screen. */
@@ -285,7 +293,7 @@ class LibraryViewModel @Inject constructor(
         combine(
             query, category, offlineOnly, showHidden, hiddenIds, favouritesOnly,
             onlyHeldInFeed, feedMediaKinds, seenIds, hideSeenInFeed,
-            followingOnly, followedOwners,
+            followingOnly, followedOwners, blockedOwners,
         ) { args ->
             @Suppress("UNCHECKED_CAST")
             Filters(
@@ -301,6 +309,7 @@ class LibraryViewModel @Inject constructor(
                 hideSeen = args[9] as Boolean,
                 followingOnly = args[10] as Boolean,
                 followedOwners = args[11] as Set<String>,
+                blockedOwners = args[12] as Set<String>,
             )
         }.stateIn(
             viewModelScope,
@@ -468,6 +477,19 @@ class LibraryViewModel @Inject constructor(
 
     fun selectCategory(value: LibraryCategory) {
         category.value = value
+    }
+
+    /**
+     * Block a publisher from the details sheet: all of their items leave the
+     * feed (persisted per wallet in [BlockedOwnersStore]), and any follow of
+     * them is dropped so the Following filter can't resurrect them.
+     */
+    fun blockOwner(owner: String) {
+        val target = owner.trim().lowercase().takeIf { it.isNotEmpty() } ?: return
+        viewModelScope.launch {
+            blockedOwnersStore.setBlocked(target, true)
+            followStore.setFollowed(target, false)
+        }
     }
 
     /** Hide an item the viewer confirmed is unavailable. Uses the same persisted hidden set. */
@@ -710,6 +732,9 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
         // is publishers (owners), stamped by address — a follow grants no
         // access, it only narrows the feed to those publishers' rows.
         .filter { !filters.followingOnly || it.owner.lowercase() in filters.followedOwners }
+        // Blocked publishers (details-sheet Block uploader): all of their items
+        // leave the feed, whatever any other filter says.
+        .filter { it.owner.lowercase() !in filters.blockedOwners }
         // Hide-seen (Settings): opened and not hearted leaves the feed. A heart keeps
         // the row — hearting is the reader saying "keep this in front of me".
         .filter { !filters.hideSeen || it.isFavourite || it.id !in filters.seenIds }
