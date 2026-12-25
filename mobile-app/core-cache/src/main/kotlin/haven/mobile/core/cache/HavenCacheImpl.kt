@@ -195,7 +195,10 @@ class HavenCacheImpl @Inject constructor(
             val total = runCatching { seekable.awaitTotalBytes() }.getOrNull()
             if (total != null && total in 1..FBL_MANIFEST_PROBE_MAX_BYTES) {
                 val reader = runCatching {
-                    val manifest = CarV1.parse(foc.get(ref))
+                    // The piece is a single-block CAR wrapping the manifest
+                    // CAR: unwrap first, or manifest.root is the wrapper's
+                    // raw root, not the FBL root.
+                    val manifest = CarV1.parse(CarV1.unwrapPayload(foc.get(ref)))
                     foc.openFbl(manifest.root, ref)
                 }.getOrNull()
                 if (reader != null) {
