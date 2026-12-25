@@ -1096,12 +1096,7 @@ class ArkivClientImpl @Inject constructor(
                     cdnEnabled = !viaRoot && beamWallet != null,
                     chain = focChain,
                     ipfsIndexed = viaRoot,
-                    // Carry the root CID on gated records too: for FBL uploads
-                    // `piece` is the manifest piece and `fcid` is the FBL root
-                    // the cache layer needs to resolve leaf pieces. foc only
-                    // turns this into IPFS candidate URLs when ipfsIndexed, so
-                    // legacy gated records are unaffected.
-                    unixFsRoot = rootCid,
+                    unixFsRoot = if (viaRoot) rootCid else null,
                     trustlessGateways = if (viaRoot) PieceRef.DEFAULT_GATEWAYS else emptyList(),
                 )
             },
