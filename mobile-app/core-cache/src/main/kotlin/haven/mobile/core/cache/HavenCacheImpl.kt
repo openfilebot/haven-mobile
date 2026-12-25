@@ -6,6 +6,7 @@ import cloud.filecoin.foc.cache.Config
 import cloud.filecoin.foc.cache.FocChain
 import cloud.filecoin.foc.cache.PieceTransform
 import timber.log.Timber
+import cloud.filecoin.foc.cache.CarV1
 import cloud.filecoin.foc.cache.FocCache
 import cloud.filecoin.foc.cache.PieceRef
 import cloud.filecoin.foc.cache.PieceVerificationMode
@@ -180,42 +181,33 @@ class HavenCacheImpl @Inject constructor(
     override suspend fun openSeekablePiece(ref: PieceRef): PieceByteSource? =
         withContext(Dispatchers.IO) {
             val foc = requireFocCache()
-            // FBL uploads (haven-cli `filecoin_layout=fbl-v1`): `pieceCid` is the
-            // *manifest* piece and `unixFsRoot` carries the FBL root CID. The
-            // manifest piece is small (padded piece length), so probe it with
-            // `openFbl` before the exists() shortcut below — a cached manifest
+            val seekable = foc.openSeekable(ref)
+            // FBL uploads (haven-cli `filecoin_layout=fbl-v1`): `pieceCid` is
+            // the *manifest* piece. Gated Arkiv records carry only `piece`
+            // (never `fcid`), so the FBL root CID cannot come from the entity
+            // — it is the root header of the manifest CAR itself. Probe with
+            // `openFbl` before the exists() shortcut below: a cached manifest
             // would otherwise be handed to the caller as if it were the file,
             // and the FEE parser would reject its CAR bytes (no tag 16/96).
-            // Large pieces skip the probe: `openFbl` fetches the whole piece,
-            // which for a legacy file piece would mean downloading the file
+            // Only small pieces are probed (`openFbl`/`get` fetch the whole
+            // piece); a legacy file piece above the cap is never downloaded
             // just to learn it is not a manifest.
-            val rootCid = ref.unixFsRoot
-            if (rootCid != null) {
-                val probe = runCatching {
-                    val seekable = foc.openSeekable(ref)
-                    val total = seekable.awaitTotalBytes()
-                    if (total in 1..FBL_MANIFEST_PROBE_MAX_BYTES) {
-                        val reader = runCatching { foc.openFbl(rootCid, ref) }.getOrNull()
-                        if (reader != null) {
-                            seekable.close()
-                            return@runCatching FblPieceByteSource(reader)
-                        }
-                    }
-                    seekable
-                }
-                val probed = probe.getOrThrow()
-                if (probed is FblPieceByteSource) return@withContext probed
-                val seekable = probed as cloud.filecoin.foc.cache.SeekablePiece
-                if (runCatching { foc.exists(ref.pieceCid) }.getOrDefault(false)) {
+            val total = runCatching { seekable.awaitTotalBytes() }.getOrNull()
+            if (total != null && total in 1..FBL_MANIFEST_PROBE_MAX_BYTES) {
+                val reader = runCatching {
+                    val manifest = CarV1.parse(foc.get(ref))
+                    foc.openFbl(manifest.root, ref)
+                }.getOrNull()
+                if (reader != null) {
                     seekable.close()
-                    return@withContext null
+                    return@withContext FblPieceByteSource(reader)
                 }
-                return@withContext SeekablePieceSource(seekable)
             }
             if (runCatching { foc.exists(ref.pieceCid) }.getOrDefault(false)) {
+                seekable.close()
                 return@withContext null
             }
-            SeekablePieceSource(foc.openSeekable(ref))
+            SeekablePieceSource(seekable)
         }
 
     override suspend fun fetch(ref: PieceRef): Result<Unit> = withContext(Dispatchers.IO) {
