@@ -3,6 +3,7 @@ package haven.mobile.core.cache
 import cloud.filecoin.foc.cache.FocChain
 import cloud.filecoin.foc.cache.PieceRef
 import cloud.filecoin.foc.cache.PieceTransform
+import haven.mobile.core.domain.ContentCacheStatus
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
@@ -41,6 +42,22 @@ interface HavenCache {
      */
     suspend fun isAvailable(ref: PieceRef): Boolean
     suspend fun exists(pieceCid: String): Boolean
+
+    /**
+     * Multi-piece-aware cache residency for [pieceCid]: for FBL manifests, returns
+     * [ContentCacheStatus.CACHED] only when the manifest and every leaf piece reside
+     * locally, [ContentCacheStatus.PARTIAL] when at least one leaf resides locally, and
+     * [ContentCacheStatus.UNCACHED] when absent or only the manifest header was loaded.
+     */
+    suspend fun cacheStatus(pieceCid: String): ContentCacheStatus =
+        if (exists(pieceCid)) ContentCacheStatus.CACHED else ContentCacheStatus.UNCACHED
+
+    /**
+     * Declared stored-byte total for [ref] when readable locally (e.g. from a cached FBL
+     * manifest), for UI staging/export progress bars only; null when unknown.
+     */
+    suspend fun declaredContentBytes(ref: PieceRef): Long? = null
+
     suspend fun fetch(ref: PieceRef): Result<Unit>
 
     /**

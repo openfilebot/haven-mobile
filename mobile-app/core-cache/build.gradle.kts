@@ -11,7 +11,7 @@ android {
 dependencies {
     implementation(project(":core-domain"))
     implementation(project(":core-wallet"))
-    implementation("io.github.haven-hvn:foc-cache:0.10.0")
+    implementation("io.github.haven-hvn:foc-cache:0.11.0")
     implementation(libs.okhttp)
     implementation("com.google.dagger:hilt-android:2.61")
     implementation("com.jakewharton.timber:timber:5.0.1")

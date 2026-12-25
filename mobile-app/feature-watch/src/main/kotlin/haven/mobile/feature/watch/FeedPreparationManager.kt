@@ -284,9 +284,11 @@ class FeedPreparationManager @Inject constructor(
         }
 
         // Progressive first for gated A/V: open the seekable session now, while the
-        // previous page plays, so the swipe lands on a running transfer. foc keeps
-        // that transfer (and its whole-piece verification) going after detaching.
-        if (contentKey != null && !havenCache.exists(piece.pieceCid)) {
+        // previous page plays, so the swipe lands on a running transfer (or, for a
+        // locally cached FBL multi-part file, an instant range-decrypting session over
+        // its cached leaves). Cached legacy single-piece files return null from
+        // openSeekablePiece and fall through to staged warming below.
+        if (contentKey != null) {
             tryWarmFeeStream(media, piece, contentKey)?.let { uri ->
                 return FeedPrepared.StreamReady(uri, piece.pieceCid)
             }

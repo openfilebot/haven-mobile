@@ -7,11 +7,13 @@ import cloud.filecoin.foc.cache.FocChain
 import cloud.filecoin.foc.cache.PieceTransform
 import timber.log.Timber
 import cloud.filecoin.foc.cache.CarV1
+import cloud.filecoin.foc.cache.FblResidency
 import cloud.filecoin.foc.cache.FocCache
 import cloud.filecoin.foc.cache.PieceRef
 import cloud.filecoin.foc.cache.PieceVerificationMode
 import cloud.filecoin.foc.cache.SpaceInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
+import haven.mobile.core.domain.ContentCacheStatus
 import haven.mobile.core.domain.error.HavenError
 import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.Dispatchers
@@ -145,50 +147,25 @@ class HavenCacheImpl @Inject constructor(
 
     override fun streamLive(ref: PieceRef): Flow<ByteArray> = flow {
         val foc = requireFocCache()
-        // Staged/cached path: once the manifest piece is in the local store,
-        // callers skip the seekable stream and land here — streaming the
-        // piece itself would hand manifest CAR bytes to the FEE parser
-        // ("Not a FEE envelope"). An FBL manifest streams its leaf payloads
-        // concatenated instead, exactly the stored bytes.
-        val reader = probeFblReader(foc, ref)
-        if (reader != null) {
-            val total = reader.size()
-            var offset = 0L
-            while (offset < total) {
-                val n = minOf(FBL_STREAM_CHUNK_BYTES, total - offset).toInt()
-                emit(reader.readAt(offset, n))
-                offset += n
-            }
+        // Staged/cached path: an FBL manifest piece streams its verified leaf payloads
+        // concatenated via foc.streamFbl (coroutine-cancellable, 1x read per leaf, active
+        // session LRU pinning) instead of feeding manifest CAR bytes to the FEE parser.
+        // Non-manifest pieces below 16 MiB are rejected by a 4 KiB head prefix check inside
+        // openFblSessionOrNull without downloading the whole piece first.
+        val probeSession = runCatching {
+            foc.openFblSessionOrNull(
+                manifestRef = ref,
+                maxManifestBytes = FBL_MANIFEST_PROBE_MAX_BYTES,
+                prefetchInBackground = false,
+            )
+        }.getOrNull()
+        if (probeSession != null) {
+            probeSession.close()
+            foc.streamFbl(ref).collect { chunk -> emit(chunk) }
         } else {
             foc.streamLive(ref).collect { chunk -> emit(chunk) }
         }
     }.flowOn(Dispatchers.IO)
-
-    /**
-     * If [ref] locates an FBL manifest piece, its [cloud.filecoin.foc.cache.FblReader];
-     * null for legacy pieces. Gated Arkiv records carry only `piece` (never
-     * `fcid`), so the FBL root CID is read from the manifest CAR header —
-     * after unwrapping the single-block CAR that wraps it, mirroring
-     * `FocCache.openFbl` itself. Only small pieces are probed: a legacy
-     * file piece above the cap is never fetched whole just to learn it is
-     * not a manifest.
-     */
-    private suspend fun probeFblReader(
-        foc: cloud.filecoin.foc.cache.FocCache,
-        ref: PieceRef,
-    ): cloud.filecoin.foc.cache.FblReader? {
-        val seekable = runCatching { foc.openSeekable(ref) }.getOrNull() ?: return null
-        try {
-            val total = runCatching { seekable.awaitTotalBytes() }.getOrNull()
-            if (total == null || total !in 1..FBL_MANIFEST_PROBE_MAX_BYTES) return null
-            return runCatching {
-                val manifest = CarV1.parse(CarV1.unwrapPayload(foc.get(ref)))
-                foc.openFbl(manifest.root, ref)
-            }.getOrNull()
-        } finally {
-            seekable.close()
-        }
-    }
 
     override suspend fun file(ref: PieceRef, transform: PieceTransform?): Result<File> =
         withContext(Dispatchers.IO) {
@@ -204,12 +181,28 @@ class HavenCacheImpl @Inject constructor(
     }
 
     override suspend fun exists(pieceCid: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching { requireFocCache().exists(pieceCid) }.getOrDefault(false)
+        runCatching { requireFocCache().hasCompleteContent(pieceCid) }.getOrDefault(false)
+    }
+
+    override suspend fun cacheStatus(pieceCid: String): ContentCacheStatus = withContext(Dispatchers.IO) {
+        runCatching {
+            val foc = requireFocCache()
+            if (!foc.exists(pieceCid)) return@runCatching ContentCacheStatus.UNCACHED
+            when (foc.fblResidency(pieceCid)) {
+                null, FblResidency.COMPLETE -> ContentCacheStatus.CACHED
+                FblResidency.PARTIAL -> ContentCacheStatus.PARTIAL
+                FblResidency.MANIFEST_ONLY -> ContentCacheStatus.UNCACHED
+            }
+        }.getOrDefault(ContentCacheStatus.UNCACHED)
+    }
+
+    override suspend fun declaredContentBytes(ref: PieceRef): Long? = withContext(Dispatchers.IO) {
+        runCatching { requireFocCache().declaredFblSize(ref.pieceCid) }.getOrNull()
     }
 
     override suspend fun openStreamed(ref: PieceRef): StreamedPieceHandle? =
         withContext(Dispatchers.IO) {
-            if (runCatching { requireFocCache().exists(ref.pieceCid) }.getOrDefault(false)) {
+            if (runCatching { requireFocCache().hasCompleteContent(ref.pieceCid) }.getOrDefault(false)) {
                 return@withContext null
             }
             val wallet = walletSession.address.value?.lowercase() ?: return@withContext null
@@ -225,29 +218,40 @@ class HavenCacheImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             val foc = requireFocCache()
             val seekable = foc.openSeekable(ref)
-            // FBL uploads (haven-cli `filecoin_layout=fbl-v1`): `pieceCid` is
-            // the *manifest* piece. Gated Arkiv records carry only `piece`
-            // (never `fcid`), so the FBL root CID cannot come from the entity
-            // — it is the root header of the manifest CAR itself. Probe with
-            // `openFbl` before the exists() shortcut below: a cached manifest
-            // would otherwise be handed to the caller as if it were the file,
-            // and the FEE parser would reject its CAR bytes (no tag 16/96).
-            // Only small pieces are probed (`openFbl`/`get` fetch the whole
-            // piece); a legacy file piece above the cap is never downloaded
-            // just to learn it is not a manifest.
-            val total = runCatching { seekable.awaitTotalBytes() }.getOrNull()
-            if (total != null && total in 1..FBL_MANIFEST_PROBE_MAX_BYTES) {
-                val reader = runCatching {
-                    // The piece is a single-block CAR wrapping the manifest
-                    // CAR: unwrap first, or manifest.root is the wrapper's
-                    // raw root, not the FBL root.
-                    val manifest = CarV1.parse(CarV1.unwrapPayload(foc.get(ref)))
-                    foc.openFbl(manifest.root, ref)
-                }.getOrNull()
-                if (reader != null) {
-                    seekable.close()
-                    return@withContext FblPieceByteSource(reader)
+            // FBL uploads (haven-cli `filecoin_layout=fbl-v1`): `pieceCid` is the manifest
+            // piece. Peek the first 4 KiB before downloading whole so non-manifest pieces
+            // <= 16 MiB stream progressively without stalling on foc.get(ref). When [ref] is
+            // an FBL manifest (uncached, partially cached, or 100% cached), openFblSessionOrNull
+            // returns a pinned FblSession with a 2-leaf MRU cache, background leaf prefetch,
+            // and VerifiedCompletionSource support so second-play local/offline playback
+            // range-decrypts immediately without a multi-GB Stage 2 decrypt pass.
+            val fblSession = try {
+                val total = runCatching { seekable.awaitTotalBytes() }.getOrNull()
+                if (total != null && total in 1..FBL_MANIFEST_PROBE_MAX_BYTES) {
+                    val head = runCatching {
+                        seekable.readAt(0, minOf(total, FBL_PREFIX_PROBE_BYTES).toInt())
+                    }.getOrNull()
+                    if (head != null && CarV1.isFblManifestCandidatePrefix(head)) {
+                        runCatching {
+                            foc.openFblSessionOrNull(
+                                manifestRef = ref,
+                                maxManifestBytes = FBL_MANIFEST_PROBE_MAX_BYTES,
+                                prefetchInBackground = true,
+                            )
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                } else {
+                    null
                 }
+            } catch (t: Throwable) {
+                seekable.close()
+                throw t
+            }
+            if (fblSession != null) {
+                seekable.close()
+                return@withContext FblPieceByteSource(fblSession)
             }
             if (runCatching { foc.exists(ref.pieceCid) }.getOrDefault(false)) {
                 seekable.close()
@@ -374,8 +378,8 @@ private const val FALLBACK_QUOTA_BYTES = 2L * 1024 * 1024 * 1024
  */
 private const val FBL_MANIFEST_PROBE_MAX_BYTES = 16L * 1024 * 1024
 
-/** Emit granularity when an FBL manifest is streamed as concatenated leaf payloads. */
-private const val FBL_STREAM_CHUNK_BYTES = 1024L * 1024
+/** Prefix peek length used to distinguish FBL manifest wrappers from regular single-piece CARs. */
+private const val FBL_PREFIX_PROBE_BYTES = 4096L
 
 /** Keep [HavenError]s as themselves; wrap anything else so callers only handle one taxonomy. */
 private fun <T> Result<T>.recoverToHavenError(fallbackMessage: String): Result<T> =

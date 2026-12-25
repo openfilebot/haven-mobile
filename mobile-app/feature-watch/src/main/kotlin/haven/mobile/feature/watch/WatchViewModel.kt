@@ -884,21 +884,22 @@ class WatchViewModel @Inject constructor(
             key = acquireKey(media, piece).getOrElse { return Result.failure(it) }
         }
 
-        val expectedBytes = media.sizeBytes ?: piece.size.takeIf { it > 0 }
+        val expectedBytes = media.sizeBytes
+            ?: piece.size.takeIf { it > 0 }
+            ?: havenCache.declaredContentBytes(piece)
         val contentKey = key
 
         // Stage 1.5: seekable FEE streaming for video and audio (Songbook gold design;
-        // Songbook's prepareStreaming has no kind gate either). When the piece is not
-        // cached yet and the blob is a Scheme 2 (ALG_STREAM) FEE blob with a declared
-        // plaintext length, foc's demand-prioritized seekable transfer can serve the
-        // head, a trailing container index, and the playhead on demand while the rest
-        // downloads and verifies in the background — the player decrypts only the
-        // chunks it reads ([FeeDataSource]) instead of waiting for a whole plaintext
-        // file. Anything that cannot open this way falls through to the staged path.
-        // Export never streams: it needs a real file (allowStreaming is false there).
+        // Songbook's prepareStreaming has no kind gate either). For uncached legacy
+        // pieces, foc's demand-prioritized seekable transfer serves the head, trailing
+        // container index, and playhead on demand (cached legacy single-piece files
+        // return null from openSeekablePiece and stage below). For FBL multi-part files,
+        // openSeekablePiece returns an FblPieceByteSource whether uncached, partial, or
+        // 100% cached locally — so second-play local/offline playback range-decrypts
+        // immediately from cached leaf pieces without stalling on a multi-GB full-file
+        // decrypt pass. Export never streams (allowStreaming is false there).
         if (allowStreaming && contentKey != null &&
-            (media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO) &&
-            !havenCache.exists(piece.pieceCid)
+            (media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO)
         ) {
             tryFeeStream(media, piece, contentKey)?.let { uri ->
                 // The reader may have swiped on while the envelope opened (feed paging
@@ -909,7 +910,9 @@ class WatchViewModel @Inject constructor(
                 publishStreaming(media, uri, piece.pieceCid)
                 return Result.success(STREAMING_PLACEHOLDER_FILE)
             }
-            logStage("fee streaming unavailable id=${media.id}, staging instead")
+            if (!havenCache.exists(piece.pieceCid)) {
+                logStage("fee streaming unavailable id=${media.id}, staging instead")
+            }
         }
 
         // Stage 2: Materialize playable plaintext in a single live pass: foc-cache's
@@ -946,7 +949,18 @@ class WatchViewModel @Inject constructor(
         }
 
         staged.exceptionOrNull()?.let { throwable ->
-            val failure = throwable.toStageFailure("This item could not be decrypted.")
+            val mapped = throwable.toStageFailure("This item could not be decrypted.")
+            // When the device itself has no internet connectivity (airplane mode / offline),
+            // a failed fetch of uncached or partial content is a local connectivity miss —
+            // never "gone from every provider", which would auto-eject and hide the item.
+            val failure = if (mapped.code == "PIECE_UNAVAILABLE" && isDeviceOffline(appContext)) {
+                ContentState.Failed(
+                    code = "PROVIDER_UNREACHABLE",
+                    message = "Couldn't reach any provider to check this item. Check your connection and try again.",
+                )
+            } else {
+                mapped
+            }
             // TEMP-DIAG (mp3 bad_decrypt): a silent-wrong unwrapped key reads identical to a
             // fetch problem without the key/derivation facts. CLI-side repro unwraps key
             // sha256 27baa5f2… under derivation 6ab58693… — compare on the next bad_decrypt.
@@ -1595,3 +1609,17 @@ internal fun MediaItem.watchBlocked(): Boolean = false
  */
 internal fun shouldAutoReturnUnavailable(content: ContentState): Boolean =
     content is ContentState.Failed && content.code == "PIECE_UNAVAILABLE"
+
+/**
+ * True when the Android device currently has no internet-capable active network
+ * (e.g. airplane mode). Returns false on the host JVM (unit tests) or if the
+ * connectivity state cannot be read, so real provider unavailability still surfaces.
+ */
+@android.annotation.SuppressLint("MissingPermission")
+internal fun isDeviceOffline(context: Context): Boolean = runCatching {
+    if (android.os.Build.FINGERPRINT == null) return false
+    val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+    val network = cm.activeNetwork ?: return true
+    val caps = cm.getNetworkCapabilities(network) ?: return true
+    !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}.getOrDefault(false)
