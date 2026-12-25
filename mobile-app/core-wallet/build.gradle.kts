@@ -27,7 +27,7 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(project(":core-domain"))
-    implementation("io.github.haven-hvn:foc-cache:0.8.0")
+    implementation("io.github.haven-hvn:foc-cache:0.10.0")
     implementation(libs.kotlinx.coroutines)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.web3j.crypto)

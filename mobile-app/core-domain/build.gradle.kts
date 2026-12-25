@@ -41,7 +41,7 @@ tasks.register<JacocoReport>("jacocoTestReport") {
 
 dependencies {
     implementation(libs.kotlinx.coroutines)
-    api("io.github.haven-hvn:foc-cache:0.8.0")
+    api("io.github.haven-hvn:foc-cache:0.10.0")
     // `Instant` appears in MediaItem/Attestation signatures, so consumers must be able to see
     // it. As `implementation` this compiled here but broke any module that touched createdAt.
     api(libs.kotlinx.datetime)

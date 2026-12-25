@@ -179,10 +179,43 @@ class HavenCacheImpl @Inject constructor(
 
     override suspend fun openSeekablePiece(ref: PieceRef): PieceByteSource? =
         withContext(Dispatchers.IO) {
-            if (runCatching { requireFocCache().exists(ref.pieceCid) }.getOrDefault(false)) {
+            val foc = requireFocCache()
+            // FBL uploads (haven-cli `filecoin_layout=fbl-v1`): `pieceCid` is the
+            // *manifest* piece and `unixFsRoot` carries the FBL root CID. The
+            // manifest piece is small (padded piece length), so probe it with
+            // `openFbl` before the exists() shortcut below — a cached manifest
+            // would otherwise be handed to the caller as if it were the file,
+            // and the FEE parser would reject its CAR bytes (no tag 16/96).
+            // Large pieces skip the probe: `openFbl` fetches the whole piece,
+            // which for a legacy file piece would mean downloading the file
+            // just to learn it is not a manifest.
+            val rootCid = ref.unixFsRoot
+            if (rootCid != null) {
+                val probe = runCatching {
+                    val seekable = foc.openSeekable(ref)
+                    val total = seekable.awaitTotalBytes()
+                    if (total in 1..FBL_MANIFEST_PROBE_MAX_BYTES) {
+                        val reader = runCatching { foc.openFbl(rootCid, ref) }.getOrNull()
+                        if (reader != null) {
+                            seekable.close()
+                            return@runCatching FblPieceByteSource(reader)
+                        }
+                    }
+                    seekable
+                }
+                val probed = probe.getOrThrow()
+                if (probed is FblPieceByteSource) return@withContext probed
+                val seekable = probed as cloud.filecoin.foc.cache.SeekablePiece
+                if (runCatching { foc.exists(ref.pieceCid) }.getOrDefault(false)) {
+                    seekable.close()
+                    return@withContext null
+                }
+                return@withContext SeekablePieceSource(seekable)
+            }
+            if (runCatching { foc.exists(ref.pieceCid) }.getOrDefault(false)) {
                 return@withContext null
             }
-            SeekablePieceSource(requireFocCache().openSeekable(ref))
+            SeekablePieceSource(foc.openSeekable(ref))
         }
 
     override suspend fun fetch(ref: PieceRef): Result<Unit> = withContext(Dispatchers.IO) {
@@ -294,6 +327,14 @@ class HavenCacheImpl @Inject constructor(
 }
 
 private const val FALLBACK_QUOTA_BYTES = 2L * 1024 * 1024 * 1024
+
+/**
+ * Padded-piece length ceiling for the FBL manifest probe in [HavenCacheImpl]:
+ * an FBL manifest CAR (tree nodes + piece index) stays far below this for any
+ * realistic file, while a legacy file piece above it is never fetched whole
+ * just to be probed.
+ */
+private const val FBL_MANIFEST_PROBE_MAX_BYTES = 16L * 1024 * 1024
 
 /** Keep [HavenError]s as themselves; wrap anything else so callers only handle one taxonomy. */
 private fun <T> Result<T>.recoverToHavenError(fallbackMessage: String): Result<T> =
