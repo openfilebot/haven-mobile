@@ -79,6 +79,7 @@ interface HavenCache {
      * consumers attached continues uninterrupted.
      */
     suspend fun openSeekablePiece(ref: PieceRef): PieceByteSource? = null
+    /** Evicts [pieceCid] from every layer: decrypted copies first, then foc ciphertext. */
     suspend fun remove(pieceCid: String)
     suspend fun space(): CacheSpace
     suspend fun clearFor(walletAddress: String)

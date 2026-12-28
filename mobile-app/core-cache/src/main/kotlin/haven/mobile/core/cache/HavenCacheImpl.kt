@@ -50,6 +50,8 @@ class HavenCacheImpl @Inject constructor(
     private val walletSession: WalletSession,
     private val defaults: CacheConfig,
     private val settings: CacheSettingsSource,
+    private val unlockedStore: UnlockedStore,
+    private val plaintextSpool: PlaintextSpool,
 ) : HavenCache {
 
     /** What the live instance was built for. A change in any field means it has to be rebuilt. */
@@ -268,6 +270,12 @@ class HavenCacheImpl @Inject constructor(
 
     override suspend fun remove(pieceCid: String) {
         withContext(Dispatchers.IO) {
+            // Plaintext first: foc's ciphertext is re-fetchable, a leaked decrypted
+            // copy is not. Each layer is best-effort so one failure cannot strand the
+            // others (requireFocCache also throws when no wallet is connected, in
+            // which case the per-wallet plaintext stores are unreachable anyway).
+            runCatching { unlockedStore.evict(pieceCid) }
+            runCatching { plaintextSpool.evict(pieceCid) }
             runCatching { requireFocCache().remove(pieceCid) }
         }
     }

@@ -66,6 +66,12 @@ class UnlockedStoreImpl @Inject constructor(
     override suspend fun find(pieceCid: String): File? = withContext(Dispatchers.IO) {
         val file = fileFor(pieceCid) ?: return@withContext null
         if (!file.isFile || file.length() == 0L) return@withContext null
+        // Fail closed on a truncated/corrupted staged file (or a legacy file
+        // without an integrity sidecar): drop it so stage() re-decrypts.
+        if (!PlaintextIntegrity.verify(file)) {
+            PlaintextIntegrity.delete(file)
+            return@withContext null
+        }
         file
     }
 
@@ -85,9 +91,11 @@ class UnlockedStoreImpl @Inject constructor(
             target.parentFile?.mkdirs()
             if (partial.exists()) partial.delete()
 
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
             partial.outputStream().buffered(BUFFER_BYTES).use { sink ->
                 chunks.collect { chunk ->
                     sink.write(chunk)
+                    digest.update(chunk)
                     written += chunk.size
                     onBytesWritten(written)
                 }
@@ -100,6 +108,7 @@ class UnlockedStoreImpl @Inject constructor(
             }
 
             if (target.exists()) target.delete()
+            val digestBytes = digest.digest()
             if (!partial.renameTo(target)) {
                 Timber.w("UnlockedStore: rename failed cid=%s written=%d", pieceCid, written)
                 partial.delete()
@@ -107,6 +116,8 @@ class UnlockedStoreImpl @Inject constructor(
                     HavenError.CacheWriteFailed("Could not finalise unlocked content for $pieceCid"),
                 )
             }
+            // Sidecar last, after the rename: a file without one fails closed in find().
+            PlaintextIntegrity.writeSidecar(target, written, digestBytes)
             Result.success(target)
         } catch (e: Exception) {
             Timber.w(e, "UnlockedStore: write failed cid=%s written=%d", pieceCid, written)
@@ -125,7 +136,7 @@ class UnlockedStoreImpl @Inject constructor(
 
     override suspend fun evict(pieceCid: String) {
         withContext(Dispatchers.IO) {
-            runCatching { fileFor(pieceCid)?.delete() }
+            fileFor(pieceCid)?.let { PlaintextIntegrity.delete(it) }
         }
     }
 
