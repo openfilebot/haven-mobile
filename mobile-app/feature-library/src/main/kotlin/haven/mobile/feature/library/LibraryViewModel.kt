@@ -471,6 +471,15 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { favouritesStore.setFavourite(id, favourite) }
     }
 
+    /** Reset only this screen's filters, never the viewer's saved visibility choices. */
+    fun clearLibraryFilters() {
+        query.value = ""
+        category.value = LibraryCategory.ALL
+        offlineOnly.value = false
+        favouritesOnly.value = false
+        followingOnly.value = false
+    }
+
     fun setQuery(value: String) {
         query.value = value
     }

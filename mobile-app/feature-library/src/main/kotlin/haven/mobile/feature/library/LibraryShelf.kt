@@ -51,6 +51,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +113,7 @@ internal fun LibraryShelfContent(
     onToggleOffline: () -> Unit,
     onToggleFavourites: () -> Unit,
     onToggleFollowing: () -> Unit,
+    onClearFilters: () -> Unit,
     onToggleShowHidden: () -> Unit,
     onToggleLayout: () -> Unit,
     onSwitchToFeed: () -> Unit,
@@ -134,13 +139,15 @@ internal fun LibraryShelfContent(
     // at a clamped index: jump to the first match in whichever layout shows.
     val shelfListState = rememberLazyListState()
     val shelfGridState = rememberLazyGridState()
-    LaunchedEffect(state.query, state.items.isNotEmpty()) {
-        if (state.query.isNotEmpty() && state.items.isNotEmpty()) {
-            if (displayMode == LibraryDisplayMode.LIST) {
-                shelfListState.scrollToItem(0)
-            } else {
-                shelfGridState.scrollToItem(0)
-            }
+    // Keep the restored position on entry and on background library refreshes.
+    val filterKey = listOf(state.query, state.category.name, state.offlineOnly.toString(),
+        state.favouritesOnly.toString(), state.followingOnly.toString())
+    var previousFilters by rememberSaveable { mutableStateOf(filterKey) }
+    LaunchedEffect(filterKey) {
+        if (filterKey != previousFilters) {
+            previousFilters = filterKey
+            shelfListState.requestScrollToItem(0)
+            shelfGridState.requestScrollToItem(0)
         }
     }
     val subtitle = buildList {
@@ -272,6 +279,8 @@ internal fun LibraryShelfContent(
             followingOnly = state.followingOnly,
             followingCount = state.followingCount,
             onToggleFollowing = onToggleFollowing,
+            onClearFilters = onClearFilters,
+            matchCount = state.items.size,
             onCollapse = null,
         )
 

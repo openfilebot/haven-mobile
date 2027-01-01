@@ -279,6 +279,8 @@ fun LibraryScreen(
                                 followingOnly = state.followingOnly,
                                 followingCount = state.followingCount,
                                 onToggleFollowing = viewModel::toggleFollowingOnly,
+                                onClearFilters = viewModel::clearLibraryFilters,
+                                matchCount = state.items.size,
                                 onCollapse = { headerExpanded = false },
                             )
                         }
@@ -440,11 +442,7 @@ fun LibraryScreen(
                     } else if (seenHiddenEmpty) {
                         viewModel.showOpenedItems()
                     } else {
-                        viewModel.setQuery("")
-                        viewModel.selectCategory(LibraryCategory.ALL)
-                        if (state.offlineOnly) viewModel.toggleOfflineOnly()
-                        if (state.favouritesOnly) viewModel.toggleFavouritesOnly()
-                        if (state.followingOnly) viewModel.toggleFollowingOnly()
+                        viewModel.clearLibraryFilters()
                     }
                 }
 
@@ -474,6 +472,7 @@ fun LibraryScreen(
                         onToggleOffline = viewModel::toggleOfflineOnly,
                         onToggleFavourites = viewModel::toggleFavouritesOnly,
                         onToggleFollowing = viewModel::toggleFollowingOnly,
+                        onClearFilters = viewModel::clearLibraryFilters,
                         onToggleShowHidden = viewModel::toggleShowHidden,
                         onToggleLayout = viewModel::toggleShelfLayout,
                         onSwitchToFeed = { viewModel.setDisplayMode(LibraryDisplayMode.FEED) },
@@ -702,6 +701,8 @@ internal fun LibraryHeader(
     followingOnly: Boolean,
     followingCount: Int,
     onToggleFollowing: () -> Unit,
+    onClearFilters: () -> Unit,
+    matchCount: Int,
     onCollapse: (() -> Unit)?,
 ) {
     Column(
@@ -712,14 +713,25 @@ internal fun LibraryHeader(
         // Collapse lives in the header itself when floating over the feed: while
         // searching, the keyboard covers the feed rail, so the rail's Filters toggle
         // must not be the only way back out. In the Archive Shelf the header is fixed
-        // above the scroll, so `onCollapse` is null and no Done row takes vertical space.
-        if (onCollapse != null) {
+        // above the scroll. Only show a reset there when something is active.
+        val filtered = query.isNotBlank() || selected != LibraryCategory.ALL ||
+            offlineOnly || favouritesOnly || followingOnly
+        if (onCollapse != null || filtered) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onCollapse) {
-                    Text("Done")
+                if (filtered) {
+                    Text(
+                        text = if (matchCount == 1) "1 match" else "$matchCount matches",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onClearFilters) { Text("Clear filters") }
+                }
+                if (onCollapse != null) {
+                    TextButton(onClick = onCollapse) { Text("Done") }
                 }
             }
         }

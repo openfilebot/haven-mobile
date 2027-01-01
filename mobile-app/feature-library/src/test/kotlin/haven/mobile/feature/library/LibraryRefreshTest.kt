@@ -95,6 +95,23 @@ class LibraryRefreshTest {
     }
 
     @Test
+    fun `clear filters restores the shelf without refreshing or changing saved visibility`() {
+        fun ready() = viewModel.uiState.value as LibraryUiState.Ready
+        val before = ready()
+        viewModel.setQuery("unmatched")
+        viewModel.selectCategory(LibraryCategory.DOCUMENT)
+        viewModel.toggleOfflineOnly()
+        viewModel.toggleFavouritesOnly()
+        viewModel.toggleFollowingOnly()
+        assertTrue(ready().items.isEmpty())
+
+        viewModel.clearLibraryFilters()
+        viewModel.clearLibraryFilters()
+        assertEquals(before, ready())
+        repository.gate.complete(Result.success(Unit))
+    }
+
+    @Test
     fun `automatic sync is silent and the mirrored items stay on screen`() {
         // Construction already started the automatic sync; it is held open here.
         val state = viewModel.uiState.value as LibraryUiState.Ready
