@@ -901,7 +901,15 @@ class WatchViewModel @Inject constructor(
         if (allowStreaming && contentKey != null &&
             (media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO)
         ) {
-            tryFeeStream(media, piece, contentKey)?.let { uri ->
+            val stream = try {
+                tryFeeStream(media, piece, contentKey)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (itemId.value != media.id) return Result.failure(HavenError.Internal("Playback superseded"))
+                return fail("PLAYBACK_READ_FAILED", "Could not read this item. Try opening it again.")
+            }
+            stream?.let { uri ->
                 // The reader may have swiped on while the envelope opened (feed paging
                 // opens a new item per settle): the stream is registered and stays
                 // playable by URI, but nothing about it may publish over the page that
@@ -1363,11 +1371,12 @@ class WatchViewModel @Inject constructor(
         piece: cloud.filecoin.foc.cache.PieceRef,
         contentKey: ByteArray,
     ): Uri? = withContext(Dispatchers.IO) {
+        val device = havenCache.openDeviceStream(piece, encrypted = true)
         runCatching {
-            val byteSource = havenCache.openSeekablePiece(piece) ?: return@runCatching null
-            val source = ProgressiveCarFeeRangeSource(byteSource)
+            val byteSource = if (device == null) havenCache.openSeekablePiece(piece) ?: return@runCatching null else null
+            val source = device ?: ProgressiveCarFeeRangeSource(requireNotNull(byteSource))
             try {
-                val env = dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
+                val env = device?.envelope ?: dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
                 val plaintextLength = env.plaintextLengthLong
                     ?: throw IllegalStateException("FEE envelope declares no plaintext length")
                 require(env.alg == dev.ic.kotlin.crypto.fee.Fee.ALG_STREAM) {
@@ -1375,6 +1384,19 @@ class WatchViewModel @Inject constructor(
                 }
                 // Tag 96 wraps the CEK with the KEK; tag 16 uses the key directly as CEK.
                 val cek = if (env.tag == FEE_TAG_ENCRYPT) env.unwrapCek(contentKey) else contentKey.copyOf()
+                val onVerified: () -> Unit = {
+                    // The seekable transfer verified and installed the whole piece in
+                    // the background: refresh residency like the staged path does.
+                    // Audio also materializes its chapters/artwork from the verified
+                    // piece now (Songbook does the same after streaming starts), so
+                    // the track list appears without swapping the playing stream.
+                    viewModelScope.launch {
+                        runCatching { mediaRepository.noteAccessed(media.id) }
+                        if (media.kind == MediaKind.AUDIO || media.kind == MediaKind.FILE) {
+                            runCatching { materializeStreamAudioExtras(media, piece) }
+                        }
+                    }
+                }
                 val session = StreamingSession(
                     recordKey = media.id,
                     pieceCid = piece.pieceCid,
@@ -1383,25 +1405,19 @@ class WatchViewModel @Inject constructor(
                     cek = cek,
                     lengthBytes = plaintextLength,
                     pieceSource = byteSource,
-                    onVerifiedComplete = {
-                        // The seekable transfer verified and installed the whole piece in
-                        // the background: refresh residency like the staged path does.
-                        // Audio also materializes its chapters/artwork from the verified
-                        // piece now (Songbook does the same after streaming starts), so
-                        // the track list appears without swapping the playing stream.
-                        viewModelScope.launch {
-                            runCatching { mediaRepository.noteAccessed(media.id) }
-                            if (media.kind == MediaKind.AUDIO || media.kind == MediaKind.FILE) {
-                                runCatching { materializeStreamAudioExtras(media, piece) }
-                            }
-                        }
-                    },
+                    onVerifiedComplete = onVerified,
                 )
-                FeeStreamRegistry.register(session)
-            } catch (e: Exception) {
-                runCatching { source.close() }
+                FeeStreamRegistry.register(session).also {
+                    if (device != null) onVerified()
+                }
+            } catch (e: Throwable) {
+                runCatching { (source as java.io.Closeable).close() }
                 throw e
             }
+        }.onFailure {
+            if (device != null || it is kotlinx.coroutines.CancellationException ||
+                it is java.io.InterruptedIOException || it !is Exception
+            ) throw it
         }.onFailure { throwable ->
             logStage("fee stream open failed id=${media.id}: ${throwable.message}")
         }.getOrNull()

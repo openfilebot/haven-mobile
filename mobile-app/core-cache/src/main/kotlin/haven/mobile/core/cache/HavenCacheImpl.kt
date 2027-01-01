@@ -138,6 +138,9 @@ class HavenCacheImpl @Inject constructor(
         Unit
     }
 
+    override suspend fun openPlaybackRaw(piece: PieceRef): cloud.filecoin.foc.cache.RawContentReader? =
+        requireFocCache().openPlaybackRaw(piece)
+
     override suspend fun get(ref: PieceRef): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching { requireFocCache().get(ref) }
             .recoverToHavenError("Fetch failed for ${ref.pieceCid}")

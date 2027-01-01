@@ -337,11 +337,12 @@ class FeedPreparationManager @Inject constructor(
         piece: PieceRef,
         contentKey: ByteArray,
     ): Uri? = withContext(Dispatchers.IO) {
+        val device = havenCache.openDeviceStream(piece, encrypted = true)
         runCatching {
-            val byteSource = havenCache.openSeekablePiece(piece) ?: return@runCatching null
-            val source = ProgressiveCarFeeRangeSource(byteSource)
+            val byteSource = if (device == null) havenCache.openSeekablePiece(piece) ?: return@runCatching null else null
+            val source = device ?: ProgressiveCarFeeRangeSource(requireNotNull(byteSource))
             try {
-                val env = dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
+                val env = device?.envelope ?: dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
                 val plaintextLength = env.plaintextLengthLong
                     ?: throw IllegalStateException("FEE envelope declares no plaintext length")
                 require(env.alg == dev.ic.kotlin.crypto.fee.Fee.ALG_STREAM) {
@@ -349,6 +350,12 @@ class FeedPreparationManager @Inject constructor(
                 }
                 // Tag 96 wraps the CEK with the key (KEK); tag 16 uses the key directly as CEK.
                 val cek = if (env.tag == FEE_TAG_ENCRYPT) env.unwrapCek(contentKey) else contentKey.copyOf()
+                val onVerified: () -> Unit = {
+                    scope.launch {
+                        runCatching { mediaRepository.noteAccessed(media.id) }
+                        onStreamVerified?.invoke(media, piece)
+                    }
+                }
                 val session = StreamingSession(
                     recordKey = media.id,
                     pieceCid = piece.pieceCid,
@@ -357,18 +364,19 @@ class FeedPreparationManager @Inject constructor(
                     cek = cek,
                     lengthBytes = plaintextLength,
                     pieceSource = byteSource,
-                    onVerifiedComplete = {
-                        scope.launch {
-                            runCatching { mediaRepository.noteAccessed(media.id) }
-                            onStreamVerified?.invoke(media, piece)
-                        }
-                    },
+                    onVerifiedComplete = onVerified,
                 )
-                FeeStreamRegistry.register(session)
-            } catch (e: Exception) {
-                runCatching { source.close() }
+                FeeStreamRegistry.register(session).also {
+                    if (device != null) onVerified()
+                }
+            } catch (e: Throwable) {
+                runCatching { (source as java.io.Closeable).close() }
                 throw e
             }
+        }.onFailure {
+            if (device != null || it is kotlinx.coroutines.CancellationException ||
+                it is java.io.InterruptedIOException || it !is Exception
+            ) throw it
         }.getOrNull()
     }
 

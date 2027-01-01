@@ -149,6 +149,31 @@ class FblFeePlaybackTest {
         }
     }
 
+    @Test fun failedLocalVerificationStopsBeforeNetworkOrStaging() = runTest(testDispatcher) {
+        val cid = "bafkzcibsynthetic"
+        val media = fblMediaItem(cid)
+        val cache = mockk<HavenCache>(relaxed = true) {
+            coEvery { exists(cid) } returns true
+            coEvery { openPlaybackRaw(any()) } throws java.io.IOException("bad device CAR")
+        }
+        val keys = AesKeyCache().apply { put(walletPieceKey(WALLET_ADDRESS, cid), kek) }
+        val repo = mockk<MediaRepository>(relaxed = true) {
+            every { observeItem(media.id) } returns flowOf(media)
+            every { observeComments(media.id) } returns flowOf(emptyList())
+            coEvery { refreshItem(media.id) } returns Result.success(Unit)
+        }
+        val vm = buildViewModel(media, cache, keys, repo)
+        val collector = backgroundScope.launch { vm.uiState.collect {} }
+        vm.open(media.id)
+        advanceUntilIdle()
+        vm.prepare(media)
+        val state = awaitStreamingState(vm) { advanceUntilIdle() }
+        assertEquals("PLAYBACK_READ_FAILED", (state as? ContentState.Failed)?.code)
+        coVerify(exactly = 0) { cache.openSeekablePiece(any()) }
+        io.mockk.verify(exactly = 0) { cache.streamLive(any()) }
+        collector.cancel()
+    }
+
     @Test
     fun `FBL video streams on first play, refreshes residency on completion, and plays locally offline on second play`() =
         runTest(testDispatcher) {
@@ -184,6 +209,7 @@ class FblFeePlaybackTest {
                     if (allLeavesCached) error("offline second play must not probe remote providers")
                     true
                 }
+                coEvery { openPlaybackRaw(any()) } returns null
                 coEvery { openSeekablePiece(any()) } answers { controllableFblSource() }
                 every { streamLive(any()) } answers {
                     error("FBL second play must range-decrypt directly instead of running Stage 2 streamLive")

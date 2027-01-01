@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
 import java.io.File
 
 interface HavenCache {
+    /** Verified, open logical bytes for cached single-block playback. Null means not applicable. */
+    suspend fun openPlaybackRaw(piece: PieceRef): cloud.filecoin.foc.cache.RawContentReader? = null
+
     /**
      * Best-effort pre-fill of the on-chain SP registry for [chains], at session start, so the
      * first piece miss is not the call that pays for the registry read. No per-piece probes;
