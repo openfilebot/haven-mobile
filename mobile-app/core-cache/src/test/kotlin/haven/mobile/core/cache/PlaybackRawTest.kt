@@ -97,6 +97,31 @@ class PlaybackRawTest {
             }
             assertTrue(cache.remove(piece.pieceCid))
             val afterRemoval = calls
+            var probes = 0
+            assertTrue(cache.availableForKey(piece) { probes++; true })
+            assertEquals(1, probes)
+            java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 3000
+                val response = java.util.concurrent.FutureTask {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 3000
+                        val reader = socket.getInputStream().bufferedReader()
+                        val lines = generateSequence { reader.readLine() }.takeWhile { it.isNotEmpty() }.toList()
+                        assertTrue(lines.first().startsWith("GET /ipfs/${cloud.filecoin.foc.cache.FblCids.encode(root)}?format=raw "))
+                        assertTrue(lines.contains("Range: bytes=0-0"))
+                        socket.getOutputStream().write(("HTTP/1.0 206 Partial Content\r\n" +
+                            "Content-Range: bytes 0-0/${blob.size}\r\nContent-Length: 1\r\n\r\n").toByteArray() + blob[0])
+                    }
+                }
+                Thread(response).start()
+                val gateway = cloud.filecoin.foc.cache.LanGateway(
+                    server.inetAddress as java.net.Inet4Address, server.localPort, 3000)
+                val reachable = cache.availableForKey(piece, listOf(gateway)) { probes++; false }
+                response.get(4, java.util.concurrent.TimeUnit.SECONDS)
+                assertTrue(reachable)
+                assertEquals(1, probes)
+                assertTrue(!cache.exists(piece.pieceCid))
+            }
             unavailable(RetrievalPolicy.DeviceOnly)
             unavailable(RetrievalPolicy.LocalOnly)
             assertEquals(afterRemoval, calls)

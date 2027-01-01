@@ -98,6 +98,9 @@ class MultipartPlaybackTest {
                 assertArrayEquals(plain, it.readAt(0, plain.size))
             }
             assertTrue(cache.remove(refs.last().pieceCid))
+            var probes = 0
+            assertFalse(cache.availableForKey(piece) { probes++; false })
+            assertEquals(1, probes)
             for (policy in listOf(RetrievalPolicy.DeviceOnly, RetrievalPolicy.LocalOnly)) {
                 assertTrue(runCatching { cache.openAuthenticated(piece, key, policy)?.close() }.isFailure)
             }
