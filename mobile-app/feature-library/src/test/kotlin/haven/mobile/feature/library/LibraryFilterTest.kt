@@ -54,6 +54,19 @@ class LibraryFilterTest {
     }
 
     @Test
+    fun `words match in any order across title and description`() {
+        assertEquals(listOf(doc), applyFilters(all, filters(query = "  ARCHIVE   charter  ")))
+        assertEquals(listOf(video), applyFilters(all, filters(query = "interview founding")))
+        assertTrue(applyFilters(all, filters(query = "charter interview")).isEmpty())
+    }
+
+    @Test
+    fun `a public type cannot combine with a locked title`() {
+        val locked = video.copy(feedLocked = true)
+        assertTrue(applyFilters(listOf(locked), filters(query = "video founding")).isEmpty())
+    }
+
+    @Test
     fun `query matches the description`() {
         val result = applyFilters(all, filters(query = "archive"))
         assertEquals(listOf("3"), result.map { it.id })

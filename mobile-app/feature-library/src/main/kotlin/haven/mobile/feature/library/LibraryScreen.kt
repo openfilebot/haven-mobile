@@ -387,7 +387,16 @@ fun LibraryScreen(
                 val typesEmpty = state.feedMediaKinds.size < MediaKind.entries.size &&
                     state.query.isBlank() && !state.offlineOnly && !state.favouritesOnly &&
                     !state.followingOnly && !holdingsEmpty
+                // A category miss says nothing about the rest of the library. Broaden
+                // this view before offering a change to a saved visibility preference.
+                val narrowCategory = state.category != LibraryCategory.ALL
                 val emptyBody = when {
+                    narrowCategory && state.query.isNotBlank() ->
+                        "No matches in ${state.category.label.lowercase()}. Try the same search across all categories."
+                    narrowCategory ->
+                        "No items match in ${state.category.label.lowercase()}. Try all categories."
+                    state.favouritesOnly && state.followingOnly && state.query.isBlank() && !state.offlineOnly ->
+                        "No favourites from publishers you follow match these filters."
                     holdingsEmpty ->
                         "Your wallet doesn't hold anything here yet, and locked items " +
                             "are hidden. Turn off \u201cShow only what I hold\u201d in Settings " +
@@ -428,6 +437,7 @@ fun LibraryScreen(
                     followingOnly = state.followingOnly,
                 )
                 val emptyActionLabel = when {
+                    narrowCategory -> "All categories"
                     holdingsEmpty -> "Show everything"
                     typesEmpty -> "Show all types"
                     seenHiddenEmpty -> "Show opened items"
@@ -435,7 +445,9 @@ fun LibraryScreen(
                     else -> "Clear filters"
                 }
                 val onEmptyAction: () -> Unit = {
-                    if (holdingsEmpty) {
+                    if (narrowCategory) {
+                        viewModel.selectCategory(LibraryCategory.ALL)
+                    } else if (holdingsEmpty) {
                         viewModel.showEverything()
                     } else if (typesEmpty) {
                         viewModel.showAllMediaTypes()

@@ -729,7 +729,7 @@ internal fun MediaKind.feedTypeLabel(): String = when (this) {
  */
 internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaItem> {
     val kind = filters.category.kind
-    val needle = filters.query.trim().lowercase()
+    val terms = filters.query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.distinct()
     return items.asSequence()
         .filter { kind == null || it.kind == kind }
         // Media kinds shown (Settings): a kind switched off leaves the feed entirely,
@@ -752,17 +752,16 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
         .filter { !filters.onlyHeld || !it.feedLocked }
         .filter { filters.showHidden || it.id !in filters.hiddenIds }
         .filter { item ->
-            needle.isEmpty() || if (item.feedLocked) {
-                // Locked rows stay oracle-safe: no title/owner matching, ever.
-                item.kind.feedTypeLabel().lowercase().contains(needle)
+            if (terms.isEmpty()) return@filter true
+            if (item.feedLocked) {
+                // Only the visible type can contribute a match, even for mixed queries.
+                val label = item.kind.feedTypeLabel().lowercase()
+                terms.all { label.contains(it) }
             } else {
-                // Publisher search (owner address / creator handle) lives here
-                // for unlocked rows — the retired Feed tab's one unique search.
-                item.title.lowercase().contains(needle) ||
-                    item.description?.lowercase()?.contains(needle) == true ||
-                    item.pieceRef?.pieceCid?.lowercase()?.contains(needle) == true ||
-                    item.owner.lowercase().contains(needle) ||
-                    item.creatorHandle?.lowercase()?.contains(needle) == true
+                val fields = listOfNotNull(
+                    item.title, item.description, item.pieceRef?.pieceCid, item.owner, item.creatorHandle,
+                ).map { it.lowercase() }
+                terms.all { term -> fields.any { it.contains(term) } }
             }
         }
         .sortedWith(
