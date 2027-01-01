@@ -3,6 +3,7 @@ package haven.mobile.core.cache
 import cloud.filecoin.foc.cache.Config
 import cloud.filecoin.foc.cache.PieceCidVerifier
 import cloud.filecoin.foc.cache.PieceRef
+import cloud.filecoin.foc.cache.RetrievalPolicy
 import cloud.filecoin.foc.cache.Retriever
 import java.io.File
 import java.security.MessageDigest
@@ -55,6 +56,13 @@ class PlaybackRawTest {
             },
         )
         try {
+            suspend fun unavailable(policy: RetrievalPolicy) {
+                val result = runCatching { cache.openAuthenticated(piece, key, policy)?.close() }
+                assertTrue(result.isFailure, "A restricted miss must not signal legacy fallback: $policy")
+            }
+            unavailable(RetrievalPolicy.DeviceOnly)
+            unavailable(RetrievalPolicy.LocalOnly)
+            unavailable(RetrievalPolicy.RemoteOnly)
             assertNull(cache.openAuthenticated(piece, key))
             assertEquals(0, calls)
             cache.file(piece)
@@ -63,10 +71,43 @@ class PlaybackRawTest {
             requireNotNull(cache.openAuthenticated(piece, key)).use {
                 assertEquals(plain.size.toLong(), it.length)
                 assertArrayEquals(plain.copyOfRange(21, 29), it.readAt(21, 8))
+                cache.onNetworkChanged()
                 assertArrayEquals(plain.copyOfRange(1, 7), it.readAt(1, 6))
             }
             assertEquals(blob.size.toLong(), RawIdentityStore(directory).lookup(piece)?.logicalSize)
             assertEquals(1, calls)
+            // Normal reopens use the library's LocalFirst network generation, even
+            // with a resident copy. An explicit DeviceOnly read stays independent.
+            requireNotNull(cache.openAuthenticated(piece, key)).use {
+                assertArrayEquals(plain.copyOfRange(2, 7), it.readAt(2, 5))
+                cache.onNetworkChanged()
+                assertTrue(runCatching { it.readAt(0, 1) }.isFailure)
+            }
+            requireNotNull(cache.openAuthenticated(piece, key, RetrievalPolicy.DeviceOnly)).use {
+                cache.onNetworkChanged()
+                assertArrayEquals(plain.copyOfRange(0, 4), it.readAt(0, 4))
+            }
+            assertEquals(1, calls)
+            // A provider check must not borrow the installed copy, even for a repeated range.
+            requireNotNull(cache.openAuthenticated(piece, key, RetrievalPolicy.RemoteOnly)).use {
+                val before = calls
+                assertTrue(before > 1)
+                assertArrayEquals(plain.copyOfRange(3, 8), it.readAt(3, 5))
+                assertTrue(calls > before)
+            }
+            assertTrue(cache.remove(piece.pieceCid))
+            val afterRemoval = calls
+            unavailable(RetrievalPolicy.DeviceOnly)
+            unavailable(RetrievalPolicy.LocalOnly)
+            assertEquals(afterRemoval, calls)
+            requireNotNull(cache.openAuthenticated(piece, key)).use {
+                assertArrayEquals(plain.copyOfRange(9, 15), it.readAt(9, 6))
+                assertEquals(afterRemoval + 1, calls)
+                assertTrue(!cache.exists(piece.pieceCid))
+                cache.onNetworkChanged()
+                assertTrue(runCatching { it.readAt(0, 1) }.isFailure)
+                assertEquals(afterRemoval + 1, calls)
+            }
         } finally {
             cache.close()
         }

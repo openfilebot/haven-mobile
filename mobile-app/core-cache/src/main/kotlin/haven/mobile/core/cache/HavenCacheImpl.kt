@@ -138,8 +138,11 @@ class HavenCacheImpl @Inject constructor(
         Unit
     }
 
-    override suspend fun openAuthenticated(piece: PieceRef, key: ByteArray): cloud.filecoin.foc.cache.FeePlayback? =
-        requireFocCache().openAuthenticated(piece, key)
+    override suspend fun openAuthenticated(
+        piece: PieceRef,
+        key: ByteArray,
+        policy: cloud.filecoin.foc.cache.RetrievalPolicy,
+    ): cloud.filecoin.foc.cache.FeePlayback? = requireFocCache().openAuthenticated(piece, key, policy)
 
     override suspend fun openPlaybackRaw(piece: PieceRef): cloud.filecoin.foc.cache.RawContentReader? =
         requireFocCache().openPlaybackRaw(piece)

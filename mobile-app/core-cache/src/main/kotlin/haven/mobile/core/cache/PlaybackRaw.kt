@@ -17,24 +17,26 @@ import kotlinx.coroutines.ensureActive
 internal suspend fun FocCache.openAuthenticated(
     piece: PieceRef,
     key: ByteArray,
+    policy: RetrievalPolicy = RetrievalPolicy.LocalFirst,
 ): cloud.filecoin.foc.cache.FeePlayback? {
-    if (piece.unixFsRoot != null || !piece.pieceCid.startsWith("bafkzcib")) return null
     val index = RawIdentityStore(config.cacheDir)
-    val known = index.lookup(piece)
-    val resident = exists(piece.pieceCid)
-    if (known == null && !resident) return null
-    val ref = known ?: singleBlockCandidate(file(piece), piece) ?: return null
-    // Fail closed on corrupt device data. Never widen policy in response to a failed open.
-    val policy = if (resident) RetrievalPolicy.DeviceOnly else RetrievalPolicy.LocalFirst
-    val player = openFeePlayback(ref, key, policy)
+    val eligible = piece.unixFsRoot == null && piece.pieceCid.startsWith("bafkzcib")
+    val known = if (eligible) index.lookup(piece) else null
+    // Once identified, foc owns all source selection, including device hits.
+    if (known != null) return openFeePlayback(known, key, policy)
+    // Null permits ordinary layout probes. A restricted miss must never reach
+    // file(), even if eviction races a device availability check.
+    if (policy != RetrievalPolicy.LocalFirst) throw IOException("Verified playback identity unavailable")
+    if (!eligible || !exists(piece.pieceCid)) return null
+    val ref = singleBlockCandidate(file(piece), piece) ?: return null
+    // A first-use identity must come from a fully verified local CAR, not a LAN range.
+    val player = openFeePlayback(ref, key, RetrievalPolicy.DeviceOnly)
     try {
         currentCoroutineContext().ensureActive()
-        if (known == null) {
-            try {
-                index.rememberVerified(ref)
-            } catch (_: IOException) {
-                // The active descriptor is still usable without a persistent hint.
-            }
+        try {
+            index.rememberVerified(ref)
+        } catch (_: IOException) {
+            // The active descriptor is still usable without a persistent hint.
         }
         return player
     } catch (failure: Throwable) {
