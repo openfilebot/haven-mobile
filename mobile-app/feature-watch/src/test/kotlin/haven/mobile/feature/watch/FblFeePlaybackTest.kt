@@ -227,6 +227,54 @@ class FblFeePlaybackTest {
         manager.forgetAll()
     }
 
+    @Test fun verifiedEnvelopeWithoutLengthStagesWithoutASeekableProbe() = kotlinx.coroutines.runBlocking {
+        val media = fblMediaItem("local-piece")
+        val blob = buildFeeScheme2Blob(kek, cek, plaintext, 4096, declareLength = false)
+        val reader = mockk<cloud.filecoin.foc.cache.RawContentReader> {
+            every { length } returns blob.size.toLong()
+            coEvery { readAt(any(), any()) } answers {
+                val offset = firstArg<Long>().toInt()
+                blob.copyOfRange(offset, offset + secondArg<Int>())
+            }
+            every { close() } returns Unit
+        }
+        val cache = mockk<HavenCache> {
+            coEvery { storesUnlocked() } returns false
+            coEvery { openPlaybackRaw(any()) } returns reader
+        }
+        val wallet = mockk<WalletSession> {
+            every { address } returns MutableStateFlow<String?>(WALLET_ADDRESS)
+        }
+        val keys = AesKeyCache().apply { put(walletPieceKey(WALLET_ADDRESS, "local-piece"), kek) }
+        val staged = java.io.File.createTempFile("verified", ".bin")
+        val cipher = mockk<HavenCipher> {
+            every { decryptStream(any(), any(), null) } answers { secondArg() }
+        }
+        val spool = mockk<PlaintextSpool> {
+            coEvery { find(any(), any()) } returns null
+            coEvery { write(any(), any(), any()) } coAnswers {
+                val chunks = secondArg<kotlinx.coroutines.flow.Flow<ByteArray>>()
+                staged.outputStream().use { out -> chunks.collect { out.write(it) } }
+                Result.success(staged)
+            }
+        }
+        val manager = FeedPreparationManager(
+            mockk(), cache, mockk(), cipher, spool, haven.mobile.core.cache.SpoolPins(),
+            keys, mockk(relaxed = true), wallet,
+        )
+        try {
+            assertEquals(FeedPrepared.FileReady(staged), manager.prepare(media))
+            assertArrayEquals(blob, staged.readBytes())
+            coVerify(exactly = 0) { cache.openSeekablePiece(any()) }
+            io.mockk.verify(exactly = 0) { cache.streamLive(any()) }
+            io.mockk.verify(exactly = 2) { reader.close() }
+        } finally {
+            manager.forgetAll()
+            staged.delete()
+        }
+        Unit
+    }
+
     @Test fun failedLocalVerificationStopsBeforeNetworkOrStaging() = runTest(testDispatcher) {
         val cid = "bafkzcibsynthetic"
         val media = fblMediaItem(cid)
@@ -534,6 +582,7 @@ class FblFeePlaybackTest {
         cek: ByteArray,
         plaintext: ByteArray,
         chunkSize: Int,
+        declareLength: Boolean = true,
     ): ByteArray {
         val baseNonce = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07)
         val protectedMap = CborValue.CborMap(
@@ -543,7 +592,9 @@ class FblFeePlaybackTest {
                 CborValue.CborUnsigned(16L) to CborValue.CborTextString(Fee.TYP_FEE),
                 CborValue.CborNegative(-1L) to CborValue.CborUnsigned(chunkSize.toLong()),
                 CborValue.CborNegative(-65789L) to CborValue.CborUnsigned(plaintext.size.toLong()),
-            ),
+            ).apply {
+                if (!declareLength) remove(CborValue.CborNegative(-65789L))
+            },
         )
         val protectedBytes = CborEncoder.encode(protectedMap)
         val wrappedCek = aesKeyWrap(kek, cek)

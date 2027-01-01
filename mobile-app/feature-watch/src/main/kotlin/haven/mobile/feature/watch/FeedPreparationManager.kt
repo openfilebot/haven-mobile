@@ -322,7 +322,11 @@ class FeedPreparationManager @Inject constructor(
         contentKey: ByteArray,
     ): Uri? = withContext(Dispatchers.IO) {
         val media = warm.media
-        val device = havenCache.openDeviceStream(piece, encrypted = true)
+        val device = when (val opened = havenCache.openDeviceStream(piece, encrypted = true)) {
+            DeviceOpen.Stage -> return@withContext null
+            is DeviceOpen.Stream -> opened.source
+            null -> null
+        }
         runCatching {
             val byteSource = if (device == null) havenCache.openSeekablePiece(piece) ?: return@runCatching null else null
             val source = device ?: ProgressiveCarFeeRangeSource(requireNotNull(byteSource))

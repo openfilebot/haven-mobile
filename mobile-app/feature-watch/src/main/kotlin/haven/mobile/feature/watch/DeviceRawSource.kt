@@ -37,11 +37,17 @@ internal class DeviceRawSource(private val reader: RawContentReader) : FeeRangeS
     override fun close() = reader.close()
 }
 
-/** Only a verified non-streaming envelope may continue to normal staged decryption. */
+/** A verified but non-seekable envelope is not a cache miss. */
+internal sealed interface DeviceOpen {
+    data object Stage : DeviceOpen
+    class Stream(val source: DeviceRawSource) : DeviceOpen
+}
+
+/** Null alone permits a probe for a different storage layout. */
 internal suspend fun haven.mobile.core.cache.HavenCache.openDeviceStream(
     piece: cloud.filecoin.foc.cache.PieceRef,
     encrypted: Boolean,
-): DeviceRawSource? {
+): DeviceOpen? {
     var pending: DeviceRawSource? = null
     try {
         val stream = withContext(Dispatchers.IO) {
@@ -50,14 +56,14 @@ internal suspend fun haven.mobile.core.cache.HavenCache.openDeviceStream(
             if (encrypted) {
                 val env = dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
                 if (env.alg != dev.ic.kotlin.crypto.fee.Fee.ALG_STREAM || env.plaintextLengthLong == null) {
-                    return@withContext null
+                    return@withContext DeviceOpen.Stage
                 }
                 source.envelope = env
             }
             ensureActive()
-            source
+            DeviceOpen.Stream(source)
         }
-        if (stream != null) pending = null
+        if (stream is DeviceOpen.Stream) pending = null
         return stream
     } finally {
         // Also covers cancellation while dispatching the verified descriptor back to the caller.
