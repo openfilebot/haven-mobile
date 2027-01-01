@@ -29,6 +29,49 @@ class PlaybackRawTest {
             cid + payload
     }
 
+    @Test fun authenticatedPlaybackSeeksWithoutRefetchOrFallback() = runBlocking {
+        val key = ByteArray(32) { (it + 1).toByte() }
+        val iv = ByteArray(12) { it.toByte() }
+        val plain = ByteArray(29) { (it * 3).toByte() }
+        val protected = byteArrayOf(0x43, 0xa1.toByte(), 1, 3)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, iv))
+        cipher.updateAAD(byteArrayOf(0x83.toByte(), 0x68) + "Encrypt0".toByteArray() + protected + 0x40.toByte())
+        val blob = byteArrayOf(0xd0.toByte(), 0x83.toByte()) + protected +
+            byteArrayOf(0xa1.toByte(), 5, 0x4c) + iv + 0xf6.toByte() + cipher.doFinal(plain)
+        val root = cid.copyOf(4) + MessageDigest.getInstance("SHA-256").digest(blob)
+        val header = car(root).dropLast(1 + cid.size + payload.size).toByteArray()
+        val bytes = header + (root.size + blob.size).toByte() + root + blob
+        val piece = PieceRef(PieceCidVerifier.computePieceCidV2(bytes), bytes.size.toLong(), emptyList())
+        var calls = 0
+        val cache = CacheFixture.create(
+            Config(cacheDir = directory, quotaBytes = 1L shl 20, enableProviderLookup = false),
+            object : Retriever {
+                override suspend fun fetch(ref: PieceRef): ByteArray {
+                    calls++
+                    return bytes
+                }
+            },
+        )
+        try {
+            assertNull(cache.openAuthenticated(piece, key))
+            assertEquals(0, calls)
+            cache.file(piece)
+            assertTrue(runCatching { cache.openAuthenticated(piece, ByteArray(32))?.close() }.isFailure)
+            assertNull(RawIdentityStore(directory).lookup(piece))
+            requireNotNull(cache.openAuthenticated(piece, key)).use {
+                assertEquals(plain.size.toLong(), it.length)
+                assertArrayEquals(plain.copyOfRange(21, 29), it.readAt(21, 8))
+                assertArrayEquals(plain.copyOfRange(1, 7), it.readAt(1, 6))
+            }
+            assertEquals(blob.size.toLong(), RawIdentityStore(directory).lookup(piece)?.logicalSize)
+            assertEquals(1, calls)
+        } finally {
+            cache.close()
+        }
+    }
+
     @Test fun verifiedReopenDoesNotFetchAndCorruptionCannotFallThrough() = runBlocking {
         val bytes = car()
         val piece = PieceRef(PieceCidVerifier.computePieceCidV2(bytes), bytes.size.toLong(), emptyList())

@@ -101,7 +101,9 @@ internal class FeeRoutingDataSource : BaseDataSource(/* isNetwork = */ true) {
         } else {
             val borrowed = registered.also { runCatching { it.acquire() }.getOrElse { throw IOException("session expired: ${it.message}") } }
             session = borrowed
-            FeeDataSource(
+            if (borrowed.source is AuthenticatedSource) {
+                RangeSourceDataSource(borrowed.source, borrowed.lengthBytes, ownsSource = false)
+            } else FeeDataSource(
                 source = borrowed.source,
                 key = ByteArray(0),
                 keyIsKek = false,

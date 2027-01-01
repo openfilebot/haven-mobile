@@ -39,7 +39,7 @@ android {
 
 dependencies {
     implementation(project(":core-domain"))
-    implementation("io.github.haven-hvn:foc-cache:0.13.0")
+    implementation("io.github.haven-hvn:foc-cache:0.15.0")
     implementation(libs.kotlinx.serialization)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.datetime)

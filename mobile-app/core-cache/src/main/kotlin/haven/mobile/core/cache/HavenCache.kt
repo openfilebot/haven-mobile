@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
 import java.io.File
 
 interface HavenCache {
+    /** Null only for an unidentified layout. Authentication and retrieval errors propagate. */
+    suspend fun openAuthenticated(piece: PieceRef, key: ByteArray): cloud.filecoin.foc.cache.FeePlayback? = null
+
     /** Verified, open logical bytes for cached single-block playback. Null means not applicable. */
     suspend fun openPlaybackRaw(piece: PieceRef): cloud.filecoin.foc.cache.RawContentReader? = null
 

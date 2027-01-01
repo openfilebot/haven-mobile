@@ -1375,6 +1375,25 @@ class WatchViewModel @Inject constructor(
         contentKey: ByteArray,
         openingWallet: String?,
     ): Uri? = withContext(Dispatchers.IO) {
+        havenCache.openAuthenticated(piece, contentKey)?.let { player ->
+            val session = StreamingSession(
+                recordKey = media.id,
+                pieceCid = piece.pieceCid,
+                source = AuthenticatedSource(player),
+                envelope = null,
+                cek = null,
+                lengthBytes = player.length,
+            )
+            try {
+                if (!kotlinx.coroutines.currentCoroutineContext().isActive ||
+                    itemId.value != media.id || openingWallet != walletSession.address.value
+                ) throw kotlinx.coroutines.CancellationException("Playback request expired")
+                return@withContext FeeStreamRegistry.register(session)
+            } catch (failure: Throwable) {
+                session.close()
+                throw failure
+            }
+        }
         val device = when (val opened = havenCache.openDeviceStream(piece, encrypted = true)) {
             DeviceOpen.Stage -> return@withContext null
             is DeviceOpen.Stream -> opened.source

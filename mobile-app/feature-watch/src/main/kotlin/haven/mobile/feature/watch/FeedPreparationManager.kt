@@ -322,6 +322,25 @@ class FeedPreparationManager @Inject constructor(
         contentKey: ByteArray,
     ): Uri? = withContext(Dispatchers.IO) {
         val media = warm.media
+        havenCache.openAuthenticated(piece, contentKey)?.let { player ->
+            val session = StreamingSession(
+                recordKey = media.id,
+                pieceCid = piece.pieceCid,
+                source = AuthenticatedSource(player),
+                envelope = null,
+                cek = null,
+                lengthBytes = player.length,
+            )
+            try {
+                return@withContext synchronized(tasks) {
+                    if (!retained(warm)) throw CancellationException("Feed item no longer retained")
+                    FeeStreamRegistry.register(session, warm = true).also { warm.uri = it }
+                }
+            } catch (failure: Throwable) {
+                session.close()
+                throw failure
+            }
+        }
         val device = when (val opened = havenCache.openDeviceStream(piece, encrypted = true)) {
             DeviceOpen.Stage -> return@withContext null
             is DeviceOpen.Stream -> opened.source

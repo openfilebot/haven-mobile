@@ -13,6 +13,36 @@ import java.io.RandomAccessFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** A remembered root survives eviction. Only a verified device CAR may teach us a new root. */
+internal suspend fun FocCache.openAuthenticated(
+    piece: PieceRef,
+    key: ByteArray,
+): cloud.filecoin.foc.cache.FeePlayback? {
+    if (piece.unixFsRoot != null || !piece.pieceCid.startsWith("bafkzcib")) return null
+    val index = RawIdentityStore(config.cacheDir)
+    val known = index.lookup(piece)
+    val resident = exists(piece.pieceCid)
+    if (known == null && !resident) return null
+    val ref = known ?: singleBlockCandidate(file(piece), piece) ?: return null
+    // Fail closed on corrupt device data. Never widen policy in response to a failed open.
+    val policy = if (resident) RetrievalPolicy.DeviceOnly else RetrievalPolicy.LocalFirst
+    val player = openFeePlayback(ref, key, policy)
+    try {
+        currentCoroutineContext().ensureActive()
+        if (known == null) {
+            try {
+                index.rememberVerified(ref)
+            } catch (_: IOException) {
+                // The active descriptor is still usable without a persistent hint.
+            }
+        }
+        return player
+    } catch (failure: Throwable) {
+        player.close()
+        throw failure
+    }
+}
+
 /** LocalFirst playback only. Never use materialization to implement a restricted local request. */
 internal suspend fun FocCache.openPlaybackRaw(piece: PieceRef): RawContentReader? {
     if (piece.unixFsRoot != null || !piece.pieceCid.startsWith("bafkzcib") || !exists(piece.pieceCid)) return null

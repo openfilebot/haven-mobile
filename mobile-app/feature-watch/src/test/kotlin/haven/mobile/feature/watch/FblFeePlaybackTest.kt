@@ -191,6 +191,38 @@ class FblFeePlaybackTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException::class.java) { borrowed.release() }
     }
 
+    @Test fun warmPlaybackUsesLibraryPlaintextWithoutAnotherTransfer() = kotlinx.coroutines.runBlocking {
+        val media = fblMediaItem("library-playback")
+        val wallet = mockk<WalletSession> { every { address } returns MutableStateFlow<String?>(WALLET_ADDRESS) }
+        val player = mockk<cloud.filecoin.foc.cache.FeePlayback> {
+            every { length } returns 42L
+            coEvery { readAt(17L, 2) } returns byteArrayOf(1, 2)
+            every { close() } returns Unit
+        }
+        val cache = mockk<HavenCache> {
+            coEvery { storesUnlocked() } returns false
+            coEvery { openAuthenticated(any(), any()) } returns player
+        }
+        val spool = mockk<PlaintextSpool> { coEvery { find(any(), any()) } returns null }
+        val keys = AesKeyCache().apply { put(walletPieceKey(WALLET_ADDRESS, "library-playback"), kek) }
+        val manager = FeedPreparationManager(
+            mockk(), cache, mockk(), mockk(), spool, haven.mobile.core.cache.SpoolPins(),
+            keys, mockk(relaxed = true), wallet,
+        )
+        try {
+            val warm = manager.prepare(media) as FeedPrepared.StreamReady
+            val live = requireNotNull(FeeStreamRegistry.sessionFor(warm.uri))
+            assertEquals(42L, live.lengthBytes)
+            assertTrue(live.cek == null && live.envelope == null)
+            assertTrue(live.source.readAt(17L, 2).contentEquals(byteArrayOf(1, 2)))
+            coVerify(exactly = 0) { cache.openPlaybackRaw(any()) }
+            coVerify(exactly = 0) { cache.openSeekablePiece(any()) }
+        } finally {
+            manager.forgetAll()
+        }
+        io.mockk.verify(exactly = 1) { player.close() }
+    }
+
     @Test fun warmEvictionOnlyClosesItsOwnHandleAndRejectsChangedRecords() = kotlinx.coroutines.runBlocking {
         val media = fblMediaItem("same-piece")
         val blob = buildFeeScheme2Blob(kek, cek, plaintext, 4096)
@@ -198,6 +230,7 @@ class FblFeePlaybackTest {
         val wallet = mockk<WalletSession> { every { address } returns walletAddress }
         val cache = mockk<HavenCache> {
             coEvery { storesUnlocked() } returns false
+            coEvery { openAuthenticated(any(), any()) } returns null
             coEvery { openPlaybackRaw(any()) } returns null
             coEvery { openSeekablePiece(any()) } answers { buildMultiLeafFblSource(blob, 3500) }
         }
@@ -240,6 +273,7 @@ class FblFeePlaybackTest {
         }
         val cache = mockk<HavenCache> {
             coEvery { storesUnlocked() } returns false
+            coEvery { openAuthenticated(any(), any()) } returns null
             coEvery { openPlaybackRaw(any()) } returns reader
         }
         val wallet = mockk<WalletSession> {
@@ -280,7 +314,7 @@ class FblFeePlaybackTest {
         val media = fblMediaItem(cid)
         val cache = mockk<HavenCache>(relaxed = true) {
             coEvery { exists(cid) } returns true
-            coEvery { openPlaybackRaw(any()) } throws java.io.IOException("bad device CAR")
+            coEvery { openAuthenticated(any(), any()) } throws java.io.IOException("bad device CAR")
         }
         val keys = AesKeyCache().apply { put(walletPieceKey(WALLET_ADDRESS, cid), kek) }
         val repo = mockk<MediaRepository>(relaxed = true) {
@@ -295,6 +329,7 @@ class FblFeePlaybackTest {
         vm.prepare(media)
         val state = awaitStreamingState(vm) { advanceUntilIdle() }
         assertEquals("PLAYBACK_READ_FAILED", (state as? ContentState.Failed)?.code)
+        coVerify(exactly = 0) { cache.openPlaybackRaw(any()) }
         coVerify(exactly = 0) { cache.openSeekablePiece(any()) }
         io.mockk.verify(exactly = 0) { cache.streamLive(any()) }
         collector.cancel()
@@ -335,6 +370,7 @@ class FblFeePlaybackTest {
                     if (allLeavesCached) error("offline second play must not probe remote providers")
                     true
                 }
+                coEvery { openAuthenticated(any(), any()) } returns null
                 coEvery { openPlaybackRaw(any()) } returns null
                 coEvery { openSeekablePiece(any()) } answers { controllableFblSource() }
                 every { streamLive(any()) } answers {
