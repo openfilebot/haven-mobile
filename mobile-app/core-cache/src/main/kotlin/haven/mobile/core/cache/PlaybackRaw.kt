@@ -25,12 +25,13 @@ internal suspend fun FocCache.openAuthenticated(
     val known = if (eligible) index.lookup(piece) else null
     // Once identified, foc owns all source selection, including device hits.
     if (known != null) return openFeePlayback(known, key, policy)
-    // Null permits ordinary layout probes. A restricted miss must never reach
-    // file(), even if eviction races a device availability check.
-    if (policy != RetrievalPolicy.LocalFirst) throw IOException("Verified playback identity unavailable")
-    if (!eligible || !exists(piece.pieceCid)) return null
+    // Use the verified installation directly. A restricted miss must never call file().
+    val recovered = if (eligible && !exists(piece.pieceCid)) recoverVaultPiece(piece, policy) else null
+    if (recovered == null && policy != RetrievalPolicy.LocalFirst) throw IOException("Verified playback identity unavailable")
+    if (!eligible || (recovered == null && !exists(piece.pieceCid))) return null
     var multipart = false
-    val ref = singleBlockCandidate(file(piece), piece) { multipart = true } ?: return null
+    val ref = singleBlockCandidate(recovered ?: file(piece), piece) { multipart = true }
+        ?: if (policy == RetrievalPolicy.LocalFirst) return null else throw IOException("Unsupported recovered piece")
     if (multipart) return openDeviceManifest(ref, key, policy)
     // A first-use identity must come from a fully verified local CAR, not a LAN range.
     val player = openFeePlayback(ref, key, RetrievalPolicy.DeviceOnly)

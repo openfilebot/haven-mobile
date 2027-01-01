@@ -38,16 +38,21 @@ private suspend fun FocCache.knownLocalContentAvailable(piece: PieceRef, gateway
         openRawContent(ref, RetrievalPolicy.LocalOnly, gateways).use { it.readAt(0, count) }
 
     val manifest = knownManifest(piece)
-    if (manifest == null) {
-        val raw = RawIdentityStore(config.cacheDir).lookup(piece) ?: return false
-        return read(raw, 1).size == 1
+    val outer = manifest?.outer ?: run {
+        RawIdentityStore(config.cacheDir).lookup(piece)?.let { return read(it, 1).size == 1 }
+        val file = recoverVaultPiece(piece, RetrievalPolicy.LocalOnly) ?: return false
+        var multipart = false
+        val fresh = singleBlockCandidate(file, piece) { multipart = true } ?: return false
+        if (!multipart) return true
+        fresh
     }
 
     // A reachable manifest alone cannot justify a paid key. Read the complete CID-checked
     // outer block and require a local range from each referenced leaf, without prefetch.
-    val car = CarV1.parse(read(manifest.outer, manifest.outer.logicalSize.toInt()))
+    if (outer.logicalSize !in 1L..16L * 1024 * 1024) return false
+    val car = CarV1.parse(read(outer, outer.logicalSize.toInt()))
     val root = car.roots.singleOrNull() ?: return false
-    if (FblCids.encode(root) != manifest.root) return false
+    if (!FblCids.isFblRootCandidate(root) || (manifest != null && FblCids.encode(root) != manifest.root)) return false
     val leaves = FblManifest.leafPiecesFromManifest(root, car.blocks) ?: return false
     if (leaves.isEmpty()) return false
     for (leaf in leaves) {
