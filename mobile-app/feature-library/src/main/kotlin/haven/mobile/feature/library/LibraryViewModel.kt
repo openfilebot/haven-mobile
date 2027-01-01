@@ -823,12 +823,5 @@ internal fun countByCategory(items: List<MediaItem>): Map<LibraryCategory, Int> 
         if (kind == null) items.size else items.count { it.kind == kind }
     }
 
-/**
- * Will this play without a connection?
- *
- * Drives the "Offline" filter and its count. `PARTIAL` counts: a partly-resident piece still opens, it
- * just finishes fetching. `EXPIRED` does not — it is on disk but past its TTL, so opening it needs the
- * network, and counting it as offline-ready would be a promise the app cannot keep.
- */
-internal fun MediaItem.isOnDevice(): Boolean =
-    contentCacheStatus == ContentCacheStatus.CACHED || contentCacheStatus == ContentCacheStatus.PARTIAL
+/** Complete local bytes only. A key may still be needed; partial files require more reads. */
+internal fun MediaItem.isOnDevice(): Boolean = contentCacheStatus == ContentCacheStatus.CACHED

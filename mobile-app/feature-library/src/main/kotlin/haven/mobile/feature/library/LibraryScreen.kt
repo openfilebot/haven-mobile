@@ -212,7 +212,7 @@ fun LibraryScreen(
                         ) {
                             Text(
                                 text = listOfNotNull(
-                                    if (state.totalCount > 0) "${state.totalCount} items · ${state.offlineCount} offline" else null,
+                                    if (state.totalCount > 0) "${state.totalCount} items · ${state.offlineCount} on device" else null,
                                     "Checking for new items",
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.labelSmall,
@@ -405,8 +405,7 @@ fun LibraryScreen(
                         "Nothing hearted yet. Tap the heart on anything in the feed " +
                             "and it is kept here, on this device only."
                     state.offlineOnly && state.query.isBlank() ->
-                        "Nothing in ${state.category.label.lowercase()} is available offline yet. " +
-                            "Open something once and it stays."
+                        "No complete downloads match these filters. Partial downloads appear in the full library."
                     seenHiddenExplainsEmpty(
                         hideSeen = state.hideSeen,
                         queryBlank = state.query.isBlank(),
@@ -432,6 +431,7 @@ fun LibraryScreen(
                     holdingsEmpty -> "Show everything"
                     typesEmpty -> "Show all types"
                     seenHiddenEmpty -> "Show opened items"
+                    state.offlineOnly -> "Include other items"
                     else -> "Clear filters"
                 }
                 val onEmptyAction: () -> Unit = {
@@ -441,6 +441,8 @@ fun LibraryScreen(
                         viewModel.showAllMediaTypes()
                     } else if (seenHiddenEmpty) {
                         viewModel.showOpenedItems()
+                    } else if (state.offlineOnly) {
+                        viewModel.toggleOfflineOnly()
                     } else {
                         viewModel.clearLibraryFilters()
                     }
@@ -754,7 +756,7 @@ internal fun LibraryHeader(
                 onClick = onToggleOffline,
                 label = {
                     Text(
-                        text = if (offlineCount > 0) "Offline $offlineCount" else "Offline",
+                        text = if (offlineCount > 0) "On device $offlineCount" else "On device",
                         style = MaterialTheme.typography.labelMedium,
                     )
                 },

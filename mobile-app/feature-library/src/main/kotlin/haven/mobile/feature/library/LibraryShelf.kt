@@ -152,7 +152,7 @@ internal fun LibraryShelfContent(
     }
     val subtitle = buildList {
         if (state.totalCount > 0) {
-            add("${state.totalCount} items \u00b7 ${state.offlineCount} offline")
+            add("${state.totalCount} items \u00b7 ${state.offlineCount} on device")
         }
         if (state.isSyncing) add("Checking for new items")
     }.joinToString(" \u00b7 ").takeIf { it.isNotEmpty() }

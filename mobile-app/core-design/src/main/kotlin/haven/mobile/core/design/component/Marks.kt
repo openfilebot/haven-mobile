@@ -90,7 +90,7 @@ fun cacheChipVisibleInList(status: ContentCacheStatus): Boolean =
 
 /** The reader's situation, never the cache's vocabulary. */
 fun cacheChipLabel(status: ContentCacheStatus): String = when (status) {
-    ContentCacheStatus.CACHED -> "Offline"
+    ContentCacheStatus.CACHED -> "On device"
     ContentCacheStatus.PARTIAL -> "Partial"
     ContentCacheStatus.EXPIRED -> "Expired"
     ContentCacheStatus.UNCACHED -> "Not on this device"
@@ -114,7 +114,7 @@ fun CacheStatusChip(
         tint = tint,
         icon = icon,
         label = label,
-        semantics = "Cache status: $label",
+        semantics = if (status == ContentCacheStatus.PARTIAL) "Partially downloaded" else label,
         compact = compact,
         modifier = modifier,
     )

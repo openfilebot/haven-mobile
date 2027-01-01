@@ -103,21 +103,20 @@ class LibraryFilterTest {
         // item. Hiding rows that are not downloaded would misrepresent what the wallet can read.
         val resident = item(id = "r", title = "Resident", kind = MediaKind.VIDEO, day = 4, cache = ContentCacheStatus.CACHED)
         val remote = item(id = "n", title = "Remote", kind = MediaKind.VIDEO, day = 3, cache = ContentCacheStatus.UNCACHED)
-        val both = listOf(resident, remote)
+        val partial = resident.copy(id = "p", contentCacheStatus = ContentCacheStatus.PARTIAL)
+        val items = listOf(resident, remote, partial)
 
-        assertEquals(2, applyFilters(both, filters()).size)
+        assertEquals(3, applyFilters(items, filters()).size)
         assertEquals(
             listOf("r"),
-            applyFilters(both, filters(offlineOnly = true)).map { it.id },
+            applyFilters(items, filters(offlineOnly = true)).map { it.id },
         )
     }
 
     @Test
-    fun `the shelf holds what plays without a connection`() {
-        // PARTIAL counts because a partly-resident piece still opens; EXPIRED does not, because
-        // opening it needs the network and offering it offline would be a promise the app cannot keep.
+    fun `only complete copies count as on device`() {
         assertTrue(item(id = "a", title = "A", kind = MediaKind.VIDEO, day = 1, cache = ContentCacheStatus.CACHED).isOnDevice())
-        assertTrue(item(id = "b", title = "B", kind = MediaKind.VIDEO, day = 1, cache = ContentCacheStatus.PARTIAL).isOnDevice())
+        assertFalse(item(id = "b", title = "B", kind = MediaKind.VIDEO, day = 1, cache = ContentCacheStatus.PARTIAL).isOnDevice())
         assertFalse(item(id = "c", title = "C", kind = MediaKind.VIDEO, day = 1, cache = ContentCacheStatus.UNCACHED).isOnDevice())
         assertFalse(item(id = "d", title = "D", kind = MediaKind.VIDEO, day = 1, cache = ContentCacheStatus.EXPIRED).isOnDevice())
     }

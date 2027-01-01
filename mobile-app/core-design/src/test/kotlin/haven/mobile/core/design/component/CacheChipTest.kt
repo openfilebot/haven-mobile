@@ -29,7 +29,8 @@ class CacheChipTest {
 
     @Test
     fun `labels name the reader's situation, not the cache`() {
-        assertEquals("Offline", cacheChipLabel(ContentCacheStatus.CACHED))
+        assertEquals("On device", cacheChipLabel(ContentCacheStatus.CACHED))
+        assertEquals("Partial", cacheChipLabel(ContentCacheStatus.PARTIAL))
         assertEquals("Not on this device", cacheChipLabel(ContentCacheStatus.UNCACHED))
     }
 }
