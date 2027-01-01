@@ -17,8 +17,12 @@
 dependencyResolutionManagement {
     repositories {
         google()
-        mavenCentral()
-        mavenLocal()
+        val central = mavenCentral()
+        mavenLocal { content { includeGroup("studio.zaha.uniswap") } }
+        exclusiveContent {
+            forRepositories(central)
+            filter { includeModule("io.github.haven-hvn", "foc-cache") }
+        }
         maven(url = "https://jitpack.io")
         maven(url = "https://central.sonatype.com/repository/maven-snapshots/")
     }
