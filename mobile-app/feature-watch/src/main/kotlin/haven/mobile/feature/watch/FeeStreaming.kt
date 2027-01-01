@@ -10,46 +10,49 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.FileDataSource
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.concurrent.ConcurrentHashMap
+import java.util.UUID
 
 /**
- * Process-wide registry of in-flight FEE streaming sessions, keyed by piece CID.
- *
- * The playback service is a manifest-declared [androidx.media3.session.MediaSessionService]
- * the UI talks to through a MediaController, so there is no Hilt graph to hand it a
- * session: WatchViewModel publishes the session here when it opens seekable streaming
- * playback for an item, and the service's data-source factory resolves the
- * `havenfee://stream/<pieceCid>` URI back to it. Sessions outlive individual
- * DataSource open/close cycles (ExoPlayer seeks close and reopen); the registry
- * owns their lifetime and closes them on replace/forget.
+ * A queued URI belongs to one live session, not to a reusable piece CID.
+ * A speculative warm must never displace the foreground player, even on the same record.
  */
 object FeeStreamRegistry {
-
     const val SCHEME = "havenfee"
+    private val sessions = mutableMapOf<String, StreamingSession>()
+    private val foreground = mutableMapOf<String, String>()
 
-    private val sessions = ConcurrentHashMap<String, StreamingSession>()
-
-    fun uriFor(pieceCid: String): Uri = "$SCHEME://stream/$pieceCid".toUri()
-
-    /** Publishes [session], closing any superseded session for the same piece. */
-    fun register(session: StreamingSession): Uri {
-        sessions.put(session.pieceCid, session)?.takeIf { it !== session }?.close()
-        return uriFor(session.pieceCid)
+    fun register(session: StreamingSession, warm: Boolean = false): Uri {
+        val uri = ("$SCHEME://stream/" + UUID.randomUUID()).toUri()
+        val retired = synchronized(this) {
+            val key = uri.toString()
+            sessions[key] = session
+            if (warm) null else foreground.put(session.recordKey, key)?.let { sessions.remove(it) }
+        }
+        retired?.let { runCatching { it.close() } }
+        return uri
     }
 
-    fun sessionFor(uri: Uri): StreamingSession? {
-        if (uri.scheme != SCHEME) return null
-        val pieceCid = uri.path?.trim('/')?.substringAfterLast('/') ?: return null
-        return sessions[pieceCid]
-    }
+    @Synchronized fun sessionFor(uri: Uri): StreamingSession? =
+        if (uri.scheme == SCHEME) sessions[uri.toString()]?.takeUnless { it.isClosed } else null
 
-    fun forget(pieceCid: String) {
-        sessions.remove(pieceCid)?.close()
+    fun forget(uri: Uri) {
+        val removed = synchronized(this) {
+            val key = uri.toString()
+            val session = sessions.remove(key) ?: return
+            if (foreground[session.recordKey] == key) foreground.remove(session.recordKey)
+            session
+        }
+        runCatching { removed.close() }
     }
 
     fun forgetAll() {
-        sessions.values.forEach { runCatching { it.close() } }
-        sessions.clear()
+        val retired = synchronized(this) {
+            sessions.values.toList().also {
+                sessions.clear()
+                foreground.clear()
+            }
+        }
+        retired.forEach { runCatching { it.close() } }
     }
 }
 

@@ -36,6 +36,7 @@ import haven.mobile.core.domain.error.HavenError
 import haven.mobile.core.design.component.AttestationState
 import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.wallet.WalletSession
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -98,7 +99,7 @@ sealed interface ContentState {
     /**
      * Seekable FEE streaming in progress: the player range-decrypts chunks from a foc
      * seekable piece (Songbook gold design) instead of waiting for a whole staged file.
-     * [uri] is a `havenfee://stream/<pieceCid>` handle the playback service resolves
+     * [uri] is a `havenfee://stream/<session>` handle the playback service resolves
      * through [FeeStreamRegistry]. Video and audio: audio plays as a single stream
      * while its chapters/artwork materialize in the background once the piece verifies.
      */
@@ -286,7 +287,8 @@ class WatchViewModel @Inject constructor(
         when {
             // Identity switch closes every streaming session (FeedPreparationManager
             // forgetAll): the queued havenfee:// URI is dead, so reset and re-prepare.
-            content.value is ContentState.Streaming && identityChanged -> {
+            identityChanged && (content.value is ContentState.Streaming || content.value is ContentState.Working) -> {
+                stageJob?.cancel()
                 content.value = ContentState.Idle
                 prepare(media)
             }
@@ -835,6 +837,7 @@ class WatchViewModel @Inject constructor(
         val piece = media.pieceRef
             ?: return fail("NO_PIECE_REF", "This item has no stored content reference.")
 
+        val openingWallet = walletSession.address.value
         val keepUnlocked = havenCache.storesUnlocked()
 
         // Stage 0: Already materialized as playable plaintext on disk? Checked
@@ -902,7 +905,7 @@ class WatchViewModel @Inject constructor(
             (media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO)
         ) {
             val stream = try {
-                tryFeeStream(media, piece, contentKey)
+                tryFeeStream(media, piece, contentKey, openingWallet)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1370,11 +1373,13 @@ class WatchViewModel @Inject constructor(
         media: MediaItem,
         piece: cloud.filecoin.foc.cache.PieceRef,
         contentKey: ByteArray,
+        openingWallet: String?,
     ): Uri? = withContext(Dispatchers.IO) {
         val device = havenCache.openDeviceStream(piece, encrypted = true)
         runCatching {
             val byteSource = if (device == null) havenCache.openSeekablePiece(piece) ?: return@runCatching null else null
             val source = device ?: ProgressiveCarFeeRangeSource(requireNotNull(byteSource))
+            var pending: StreamingSession? = null
             try {
                 val env = device?.envelope ?: dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
                 val plaintextLength = env.plaintextLengthLong
@@ -1407,11 +1412,17 @@ class WatchViewModel @Inject constructor(
                     pieceSource = byteSource,
                     onVerifiedComplete = onVerified,
                 )
+                pending = session
+                if (!kotlinx.coroutines.currentCoroutineContext().isActive ||
+                    itemId.value != media.id || openingWallet != walletSession.address.value
+                ) {
+                    throw kotlinx.coroutines.CancellationException("Playback request expired")
+                }
                 FeeStreamRegistry.register(session).also {
                     if (device != null) onVerified()
                 }
             } catch (e: Throwable) {
-                runCatching { (source as java.io.Closeable).close() }
+                runCatching { (pending ?: (source as java.io.Closeable)).close() }
                 throw e
             }
         }.onFailure {

@@ -149,6 +149,84 @@ class FblFeePlaybackTest {
         }
     }
 
+    private fun session(id: String, source: dev.ic.kotlin.crypto.fee.FeeRangeSource = mockk()) =
+        StreamingSession(id, "same-piece", source, null, ByteArray(32) { 7 }, 123)
+
+    @Test fun staleHandlesNeverResolveToAnotherSession() {
+        val first = session("first")
+        val firstUri = FeeStreamRegistry.register(first)
+        val second = session("second")
+        val secondUri = FeeStreamRegistry.register(second)
+        val replacement = session("first")
+        val replacementUri = FeeStreamRegistry.register(replacement)
+        assertTrue(first.isClosed)
+        assertEquals(null, FeeStreamRegistry.sessionFor(firstUri))
+        FeeStreamRegistry.forget(firstUri)
+        assertEquals(replacement, FeeStreamRegistry.sessionFor(replacementUri))
+        assertEquals(second, FeeStreamRegistry.sessionFor(secondUri))
+        FeeStreamRegistry.forgetAll()
+        assertTrue(second.isClosed && replacement.isClosed)
+    }
+
+    @Test fun retiringBorrowedSessionKeepsBytesUntilLastRelease() {
+        val source = object : dev.ic.kotlin.crypto.fee.FeeRangeSource, java.io.Closeable {
+            var closes = 0
+            override fun size() = 1
+            override fun readAt(offset: Int, length: Int) = byteArrayOf(1)
+            override fun close() {
+                closes++
+                throw java.io.IOException("synthetic cleanup failure")
+            }
+        }
+        val borrowed = session("borrowed", source)
+        borrowed.acquire()
+        borrowed.acquire()
+        borrowed.close()
+        borrowed.release()
+        assertEquals(0, source.closes)
+        assertEquals(7, borrowed.cek!!.first().toInt())
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException::class.java) { borrowed.release() }
+        assertEquals(1, source.closes)
+        assertArrayEquals(ByteArray(32), borrowed.cek)
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException::class.java) { borrowed.release() }
+    }
+
+    @Test fun warmEvictionOnlyClosesItsOwnHandleAndRejectsChangedRecords() = kotlinx.coroutines.runBlocking {
+        val media = fblMediaItem("same-piece")
+        val blob = buildFeeScheme2Blob(kek, cek, plaintext, 4096)
+        val walletAddress = MutableStateFlow<String?>(WALLET_ADDRESS)
+        val wallet = mockk<WalletSession> { every { address } returns walletAddress }
+        val cache = mockk<HavenCache> {
+            coEvery { storesUnlocked() } returns false
+            coEvery { openPlaybackRaw(any()) } returns null
+            coEvery { openSeekablePiece(any()) } answers { buildMultiLeafFblSource(blob, 3500) }
+        }
+        val spool = mockk<PlaintextSpool> { coEvery { find(any(), any()) } returns null }
+        val pins = haven.mobile.core.cache.SpoolPins()
+        val keys = AesKeyCache().apply { put(walletPieceKey(WALLET_ADDRESS, "same-piece"), kek) }
+        val manager = FeedPreparationManager(
+            mockk(), cache, mockk(), mockk(), spool, pins, keys, mockk(relaxed = true), wallet,
+        )
+        val active = session(media.id)
+        val activeUri = FeeStreamRegistry.register(active)
+        val warmed = manager.prepare(media) as FeedPrepared.StreamReady
+        val original = requireNotNull(FeeStreamRegistry.sessionFor(warmed.uri))
+        assertEquals(active, FeeStreamRegistry.sessionFor(activeUri))
+        assertEquals(setOf("same-piece"), pins.snapshot())
+        assertEquals(null, manager.preparationFor(fblMediaItem("replacement")))
+        assertEquals(null, manager.preparationFor(media.copy(gate = null)))
+        FeeStreamRegistry.forget(warmed.uri)
+        val retry = manager.prepare(media) as FeedPrepared.StreamReady
+        assertTrue(original.isClosed)
+        assertNotNull(FeeStreamRegistry.sessionFor(retry.uri))
+        manager.retainWindow(emptySet())
+        assertTrue(pins.snapshot().isEmpty())
+        assertTrue(manager.states.value.isEmpty())
+        assertEquals(null, FeeStreamRegistry.sessionFor(retry.uri))
+        assertEquals(active, FeeStreamRegistry.sessionFor(activeUri))
+        manager.forgetAll()
+    }
+
     @Test fun failedLocalVerificationStopsBeforeNetworkOrStaging() = runTest(testDispatcher) {
         val cid = "bafkzcibsynthetic"
         val media = fblMediaItem(cid)

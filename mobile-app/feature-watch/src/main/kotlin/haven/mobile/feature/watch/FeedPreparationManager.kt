@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -122,11 +121,17 @@ class FeedPreparationManager @Inject constructor(
     /** Warm-ahead state per media id; absent means never asked (or already evicted). */
     val states: StateFlow<Map<String, FeedPrepState>> = _states
 
-    /** Deduped preparation runs; a completed entry memoises its outcome until evicted. */
-    private val tasks = ConcurrentHashMap<String, Deferred<FeedPrepared?>>()
+    private class Warm(val media: MediaItem, val wallet: String) {
+        lateinit var job: Deferred<FeedPrepared?>
+        var uri: Uri? = null
 
-    /** Media id → piece CID for session teardown on eviction. */
-    private val pieceById = ConcurrentHashMap<String, String>()
+        fun matches(item: MediaItem, address: String?) = wallet == address &&
+            media.pieceRef == item.pieceRef && media.gate == item.gate &&
+            media.isEncrypted == item.isEncrypted && media.encryptionMetadata == item.encryptionMetadata
+    }
+
+    /** A task owns its pin, published state and exact stream handle. Guarded by tasks. */
+    private val tasks = mutableMapOf<String, Warm>()
 
     /**
      * Verified-completion hook for sessions this manager opened, set by the live
@@ -154,80 +159,69 @@ class FeedPreparationManager @Inject constructor(
         }
     }
 
-    /** The finished preparation for [media], if warmed and still live. */
-    fun preparationFor(media: MediaItem): FeedPrepared? {
+    /** A changed wallet, piece or gate cannot inherit a previous ready result. */
+    fun preparationFor(media: MediaItem): FeedPrepared? = synchronized(tasks) {
+        val warm = tasks[media.id] ?: return null
+        if (!shouldPrepare(media) || !warm.matches(media, walletSession.address.value)) return null
         val prepared = (_states.value[media.id] as? FeedPrepState.Ready)?.prepared ?: return null
-        // A stream whose session was closed underneath us (evicted by a racing
-        // retainWindow, replaced in the registry) must never be handed to the
-        // player: fall through to the normal settled pipeline instead.
-        if (prepared is FeedPrepared.StreamReady &&
-            FeeStreamRegistry.sessionFor(prepared.uri)?.isClosed != false
-        ) {
-            return null
+        when (prepared) {
+            is FeedPrepared.StreamReady -> prepared.takeIf { FeeStreamRegistry.sessionFor(it.uri) != null }
+            is FeedPrepared.FileReady -> prepared.takeIf { it.file.isFile && it.file.length() > 0 }
         }
-        return prepared
     }
 
-    /** Fire-and-forget warm-ahead; deduped per item, relaunched if a prior run ended in NeedsSignature/Failed. */
     fun launchPrepare(media: MediaItem) {
-        if (!shouldPrepare(media)) return
-        if (preparationFor(media) != null) return
-        val state = _states.value[media.id]
-        synchronized(tasks) {
-            val existing = tasks[media.id]
-            val settledDeadEnd = existing?.isCompleted == true &&
-                (state is FeedPrepState.NeedsSignature || state is FeedPrepState.Failed)
-            if (existing == null || settledDeadEnd) {
-                tasks[media.id] = scope.async { execute(media) }
-            }
-        }
+        if (shouldPrepare(media) && preparationFor(media) == null) taskFor(media)?.job?.start()
     }
 
-    /** Suspends until [media] is prepared (or cannot be); safe to call concurrently. */
     suspend fun prepare(media: MediaItem): FeedPrepared? {
         if (!shouldPrepare(media)) return null
         preparationFor(media)?.let { return it }
-        val task = synchronized(tasks) {
-            tasks[media.id] ?: scope.async { execute(media) }.also { tasks[media.id] = it }
-        }
-        return task.await()
+        val warm = taskFor(media) ?: return null
+        warm.job.await()
+        return preparationFor(media)
     }
 
-    /**
-     * Drops every preparation outside [keepIds]: cancels running warms and closes
-     * streams, freeing bandwidth and session slots for the pages actually around
-     * the settled one. The settled item itself is always in its own window.
-     */
-    fun retainWindow(keepIds: Set<String>) {
-        val evict = (tasks.keys + _states.value.keys).filter { it !in keepIds }.distinct()
-        evict.forEach { forget(it) }
-    }
-
-    /** Drops one item's preparation, closing its stream session if it had one. */
-    fun forget(id: String) {
-        val task = synchronized(tasks) { tasks.remove(id) }
-        if (task?.isCompleted == false) task.cancel()
-        val removedCid = pieceById.remove(id)
-        if (removedCid != null) {
-            FeeStreamRegistry.forget(removedCid)
-            publishSpoolPins()
-        }
-        _states.update { it - id }
-    }
-
-    /** Drops everything, including sessions opened by the settled pipeline (identity leave). */
-    fun forgetAll() {
-        tasks.keys.toList().forEach { forget(it) }
-        FeeStreamRegistry.forgetAll()
-        pieceById.clear()
+    private fun taskFor(media: MediaItem): Warm? = synchronized(tasks) {
+        val address = walletSession.address.value ?: return null
+        val previous = tasks[media.id]
+        if (previous != null && previous.matches(media, address) &&
+            (!previous.job.isCompleted || preparationFor(media) != null)
+        ) return previous
+        removeLocked(media.id)
+        val warm = Warm(media, address)
+        warm.job = scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) { execute(warm) }
+        tasks[media.id] = warm
         publishSpoolPins()
-        _states.value = emptyMap()
+        _states.update { it + (media.id to FeedPrepState.Working) }
+        warm
     }
 
-    /** Pins every retained item's piece, so spool trims leave the window alone (see [SpoolPins]). */
-    private fun publishSpoolPins() {
-        spoolPins.set(pieceById.values.toSet())
+    fun retainWindow(keepIds: Set<String>) = synchronized(tasks) {
+        tasks.keys.filterNot(keepIds::contains).forEach(::removeLocked)
     }
+
+    fun forget(id: String) = synchronized(tasks) { removeLocked(id) }
+
+    private fun removeLocked(id: String) {
+        val warm = tasks.remove(id) ?: return
+        warm.job.cancel()
+        warm.uri?.let(FeeStreamRegistry::forget)
+        _states.update { it - id }
+        publishSpoolPins()
+    }
+
+    fun forgetAll() = synchronized(tasks) {
+        tasks.keys.toList().forEach(::removeLocked)
+        FeeStreamRegistry.forgetAll()
+    }
+
+    private fun publishSpoolPins() {
+        spoolPins.set(tasks.values.mapNotNull { it.media.pieceRef?.pieceCid })
+    }
+
+    private fun retained(warm: Warm) = tasks[warm.media.id] === warm &&
+        warm.wallet == walletSession.address.value && warm.job.isActive
 
     private fun shouldPrepare(media: MediaItem): Boolean {
         if (media.feedLocked) return false
@@ -240,33 +234,23 @@ class FeedPreparationManager @Inject constructor(
         return true
     }
 
-    private suspend fun execute(media: MediaItem): FeedPrepared? {
-        val piece = media.pieceRef ?: return null
-        pieceById[media.id] = piece.pieceCid
-        publishSpoolPins()
-        publish(media.id, FeedPrepState.Working)
+    private suspend fun execute(warm: Warm): FeedPrepared? {
         val prepared = try {
-            prepareInternal(media, piece)
+            prepareInternal(warm, requireNotNull(warm.media.pieceRef))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // The spool wraps cancellation into a plain failure: an evicted warm
-            // must stay cancelled (and unresurrected in the state map), not Failed.
             currentCoroutineContext().ensureActive()
-            publish(media.id, FeedPrepState.Failed(friendlyFeedPrepError(e)))
+            publish(warm, FeedPrepState.Failed(friendlyFeedPrepError(e)))
             return null
         }
         currentCoroutineContext().ensureActive()
-        // Publish Ready only while still retained: a window eviction mid-run has
-        // already closed this item's session, and resurrecting its state would
-        // hand a dead stream to the settled pipeline.
-        if (prepared != null && tasks.containsKey(media.id)) {
-            publish(media.id, FeedPrepState.Ready(prepared))
-        }
+        if (prepared != null) publish(warm, FeedPrepState.Ready(prepared))
         return prepared
     }
 
-    private suspend fun prepareInternal(media: MediaItem, piece: PieceRef): FeedPrepared? {
+    private suspend fun prepareInternal(warm: Warm, piece: PieceRef): FeedPrepared? {
+        val media = warm.media
         val keepUnlocked = havenCache.storesUnlocked()
 
         // Stage 0 mirror: already-playable plaintext on disk.
@@ -276,7 +260,7 @@ class FeedPreparationManager @Inject constructor(
 
         val contentKey: ByteArray? = if (media.isEncrypted) {
             cachedContentKey(media, piece.pieceCid) ?: run {
-                publish(media.id, FeedPrepState.NeedsSignature)
+                publish(warm, FeedPrepState.NeedsSignature)
                 return null
             }
         } else {
@@ -289,7 +273,7 @@ class FeedPreparationManager @Inject constructor(
         // its cached leaves). Cached legacy single-piece files return null from
         // openSeekablePiece and fall through to staged warming below.
         if (contentKey != null) {
-            tryWarmFeeStream(media, piece, contentKey)?.let { uri ->
+            tryWarmFeeStream(warm, piece, contentKey)?.let { uri ->
                 return FeedPrepared.StreamReady(uri, piece.pieceCid)
             }
         }
@@ -333,14 +317,16 @@ class FeedPreparationManager @Inject constructor(
      * to staged warming when the blob cannot stream seekably.
      */
     private suspend fun tryWarmFeeStream(
-        media: MediaItem,
+        warm: Warm,
         piece: PieceRef,
         contentKey: ByteArray,
     ): Uri? = withContext(Dispatchers.IO) {
+        val media = warm.media
         val device = havenCache.openDeviceStream(piece, encrypted = true)
         runCatching {
             val byteSource = if (device == null) havenCache.openSeekablePiece(piece) ?: return@runCatching null else null
             val source = device ?: ProgressiveCarFeeRangeSource(requireNotNull(byteSource))
+            var pending: StreamingSession? = null
             try {
                 val env = device?.envelope ?: dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
                 val plaintextLength = env.plaintextLengthLong
@@ -352,6 +338,7 @@ class FeedPreparationManager @Inject constructor(
                 val cek = if (env.tag == FEE_TAG_ENCRYPT) env.unwrapCek(contentKey) else contentKey.copyOf()
                 val onVerified: () -> Unit = {
                     scope.launch {
+                        if (!synchronized(tasks) { tasks[media.id] === warm && warm.wallet == walletSession.address.value }) return@launch
                         runCatching { mediaRepository.noteAccessed(media.id) }
                         onStreamVerified?.invoke(media, piece)
                     }
@@ -366,11 +353,17 @@ class FeedPreparationManager @Inject constructor(
                     pieceSource = byteSource,
                     onVerifiedComplete = onVerified,
                 )
-                FeeStreamRegistry.register(session).also {
+                pending = session
+                synchronized(tasks) {
+                    if (!retained(warm)) {
+                        throw CancellationException("Feed item no longer retained")
+                    }
+                    FeeStreamRegistry.register(session, warm = true).also { warm.uri = it }
+                }.also {
                     if (device != null) onVerified()
                 }
             } catch (e: Throwable) {
-                runCatching { (source as java.io.Closeable).close() }
+                runCatching { (pending ?: (source as java.io.Closeable)).close() }
                 throw e
             }
         }.onFailure {
@@ -380,8 +373,8 @@ class FeedPreparationManager @Inject constructor(
         }.getOrNull()
     }
 
-    private fun publish(id: String, state: FeedPrepState) {
-        _states.update { it + (id to state) }
+    private fun publish(warm: Warm, state: FeedPrepState) = synchronized(tasks) {
+        if (retained(warm)) _states.update { it + (warm.media.id to state) }
     }
 
     private companion object {

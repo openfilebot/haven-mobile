@@ -6,7 +6,6 @@ import dev.ic.kotlin.crypto.fee.FeeRangeSource
 import haven.mobile.core.cache.PieceByteSource
 import haven.mobile.core.cache.VerifiedCompletionSource
 import java.io.Closeable
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Shared per-piece playback state kept alive across ExoPlayer's seek-driven
@@ -34,9 +33,7 @@ class StreamingSession(
     onVerifiedComplete: (() -> Unit)? = null,
 ) : Closeable {
 
-    private val borrowers = AtomicInteger(0)
-    @Volatile private var closeDeferred = false
-    @Volatile private var tornDown = false
+    private var borrowers = 0
     private val completionSubscription: AutoCloseable? =
         if (pieceSource is VerifiedCompletionSource && onVerifiedComplete != null) {
             pieceSource.onVerifiedComplete(onVerifiedComplete)
@@ -50,34 +47,36 @@ class StreamingSession(
     val isClosed: Boolean get() = closed
 
     /** Number of DataSources currently borrowing this session (diagnostics/tests). */
-    val borrowerCount: Int get() = borrowers.get()
+    val borrowerCount: Int get() = synchronized(this) { borrowers }
 
-    fun acquire() {
-        // Re-check under same monitor used by close() to avoid acquire-after-defer race.
-        synchronized(this) {
-            check(!closed) { "StreamingSession for $pieceCid is closed" }
-            borrowers.incrementAndGet()
-        }
+    @Synchronized fun acquire() {
+        check(!closed) { "Playback session has ended" }
+        borrowers++
     }
 
     fun release() {
-        val remaining = borrowers.decrementAndGet()
-        if (remaining <= 0 && closeDeferred) teardown()
+        val last = synchronized(this) {
+            check(borrowers > 0) { "Unbalanced playback release" }
+            --borrowers == 0 && closed
+        }
+        if (last) teardown()
     }
 
     override fun close() {
-        synchronized(this) {
+        val idle = synchronized(this) {
             if (closed) return
             closed = true
-            if (borrowers.get() > 0) { closeDeferred = true; return }
+            borrowers == 0
         }
-        teardown()
+        runCatching { completionSubscription?.close() }
+        if (idle) teardown()
     }
 
     private fun teardown() {
-        synchronized(this) { if (tornDown) return; tornDown = true }
-        runCatching { completionSubscription?.close() }
-        (source as? Closeable)?.close()
-        cek?.fill(0)
+        try {
+            (source as? Closeable)?.close()
+        } finally {
+            cek?.fill(0)
+        }
     }
 }
