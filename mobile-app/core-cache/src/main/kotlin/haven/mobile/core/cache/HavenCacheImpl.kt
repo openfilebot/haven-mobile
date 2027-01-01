@@ -64,6 +64,7 @@ class HavenCacheImpl @Inject constructor(
     private val lock = Mutex()
     private var key: CacheKey? = null
     private var focCache: FocCache? = null
+    private var wifiMonitor: TrustedWifi? = null
 
     /**
      * Suspending because it reads the current preferences.
@@ -99,6 +100,8 @@ class HavenCacheImpl @Inject constructor(
             val created = FocCache(
                 context,
                 Config(
+                    // A single callback orders network invalidation before discovery reauthorization.
+                    autoMonitorConnectivity = false,
                     cacheDir = cacheDir,
                     quotaBytes = if (automatic) FALLBACK_QUOTA_BYTES else desired.quotaBytes,
                     autoQuota = if (automatic) AutoQuota() else null,
@@ -117,9 +120,9 @@ class HavenCacheImpl @Inject constructor(
                     verificationMode = PieceVerificationMode.WHEN_PIECE_CID_V2,
                 ),
             )
-            // foc-cache 0.5.0 registers a ConnectivityManager callback at construction
-            // (autoMonitorConnectivity), so a replaced instance must be closed, not dropped.
             val previous = focCache
+            wifiMonitor?.close()
+            wifiMonitor = TrustedWifi.attach(context, created)
             focCache = created
             key = desired
             if (previous !== created) runCatching { previous?.close() }
@@ -321,6 +324,8 @@ class HavenCacheImpl @Inject constructor(
                     if (failure == null) failure = e else failure.addSuppressed(e)
                 }
                 if (key?.walletAddress == walletAddress.lowercase()) {
+                    wifiMonitor?.close()
+                    wifiMonitor = null
                     runCatching { focCache?.close() }
                     focCache = null
                     key = null
