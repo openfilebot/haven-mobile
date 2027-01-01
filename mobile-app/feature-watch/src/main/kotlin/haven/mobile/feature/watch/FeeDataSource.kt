@@ -512,7 +512,7 @@ class CarFeeRangeSource(file: File) : FeeRangeSource, java.io.Closeable {
     override fun readAt(offset: Int, length: Int): ByteArray = readAt(offset.toLong(), length)
 
     override fun readAt(offset: Long, length: Int): ByteArray {
-        if (offset < 0 || length < 0 || offset + length > logicalSize) {
+        if (offset < 0 || length < 0 || offset > logicalSize - length) {
             throw IllegalStateException("Short read at $offset: wanted $length of $logicalSize")
         }
         val out = ByteArray(length)
@@ -701,6 +701,7 @@ class FeeDataSource(
 
     /** [open] without the Media3 transfer bookkeeping, so the read path is unit-testable. */
     internal fun begin(startPosition: Long, requestedLength: Long): Long {
+        val available = playbackRange(plaintextLength, startPosition, requestedLength)
         val env = try {
             envelope ?: Fee.readEnvelope(source).also { envelope = it }
         } catch (e: Exception) {
@@ -716,16 +717,7 @@ class FeeDataSource(
         }
         chunkSize = env.chunkSize
         position = startPosition
-        if (position >= plaintextLength) {
-            remaining = 0
-            opened = true
-            return 0
-        }
-        remaining = if (requestedLength != C.LENGTH_UNSET.toLong()) {
-            minOf(requestedLength, plaintextLength - position)
-        } else {
-            plaintextLength - position
-        }
+        remaining = available
         opened = true
         return remaining
     }
@@ -745,6 +737,8 @@ class FeeDataSource(
             } catch (e: Exception) {
                 throw IOException("FEE range decryption failed at plaintext offset $chunkStart", e)
             }
+            if (plain.size != len) throw IOException("Incomplete authenticated chunk")
+            cachedChunk?.fill(0)
             cachedChunkStart = chunkStart
             cachedChunk = plain
             plain
@@ -762,6 +756,8 @@ class FeeDataSource(
 
     override fun close() {
         uri = null
+        remaining = 0
+        cachedChunk?.fill(0)
         cachedChunk = null
         cachedChunkStart = -1
         if (ownsSource) {
@@ -843,7 +839,9 @@ class ProgressiveCarFeeRangeSource(
     override fun readAt(offset: Int, length: Int): ByteArray = readAt(offset.toLong(), length)
 
     override fun readAt(offset: Long, length: Int): ByteArray = synchronized(lock) {
-        if (offset < 0 || length < 0) throw IllegalStateException("Negative read at $offset/$length")
+        if (offset < 0 || length < 0 || offset > Long.MAX_VALUE - length) {
+            throw IllegalStateException("Invalid range at $offset/$length")
+        }
         if (length == 0) return ByteArray(0)
         ensureHeaderLocked()
         if (rawFile) return piece.readAt(offset, length)
@@ -1042,11 +1040,7 @@ class RangeSourceDataSource(
         transferInitializing(dataSpec)
         uri = dataSpec.uri
         position = dataSpec.position
-        remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
-            minOf(dataSpec.length, (lengthBytes - position).coerceAtLeast(0))
-        } else {
-            (lengthBytes - position).coerceAtLeast(0)
-        }
+        remaining = playbackRange(lengthBytes, position, dataSpec.length)
         opened = true
         transferStarted(dataSpec)
         return remaining
@@ -1061,7 +1055,8 @@ class RangeSourceDataSource(
         } catch (e: Exception) {
             throw IOException("Range read failed at $position", e)
         }
-        System.arraycopy(bytes, 0, buffer, offset, bytes.size)
+        if (bytes.size != want) throw IOException("Unexpected range length")
+        System.arraycopy(bytes, 0, buffer, offset, want)
         position += bytes.size
         remaining -= bytes.size
         bytesTransferred(bytes.size)
@@ -1072,10 +1067,24 @@ class RangeSourceDataSource(
 
     override fun close() {
         uri = null
+        remaining = 0
         if (ownsSource) (source as? Closeable)?.close()
         if (opened) {
             opened = false
             transferEnded()
         }
     }
+}
+
+/** Validate before touching storage. Subtraction keeps even Long.MAX_VALUE requests bounded. */
+@OptIn(UnstableApi::class)
+internal fun playbackRange(size: Long, start: Long, requested: Long): Long {
+    if (start < 0 || start > size) {
+        throw androidx.media3.datasource.DataSourceException(
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+        )
+    }
+    if (requested == C.LENGTH_UNSET.toLong()) return size - start
+    if (requested < 0) throw IOException("Invalid playback length")
+    return minOf(requested, size - start)
 }

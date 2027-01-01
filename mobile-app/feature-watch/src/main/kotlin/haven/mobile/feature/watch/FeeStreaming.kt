@@ -72,7 +72,19 @@ internal class FeeRoutingDataSource : BaseDataSource(/* isNetwork = */ true) {
     private var uri: Uri? = null
     private var session: StreamingSession? = null
 
+    private var started = false
+
     override fun open(dataSpec: DataSpec): Long {
+        check(inner == null)
+        try {
+            return openDelegate(dataSpec)
+        } catch (failure: Throwable) {
+            runCatching { close() }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    private fun openDelegate(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
         uri = dataSpec.uri
         val registered = FeeStreamRegistry.sessionFor(dataSpec.uri)
@@ -103,6 +115,7 @@ internal class FeeRoutingDataSource : BaseDataSource(/* isNetwork = */ true) {
             Thread.currentThread().interrupt()
             throw InterruptedIOException("staging interrupted")
         }
+        started = true
         transferStarted(dataSpec)
         return length
     }
@@ -121,8 +134,16 @@ internal class FeeRoutingDataSource : BaseDataSource(/* isNetwork = */ true) {
             inner?.close()
         } finally {
             inner = null
-            session?.release()
+            val borrowed = session
             session = null
+            try {
+                borrowed?.release()
+            } finally {
+                if (started) {
+                    started = false
+                    transferEnded()
+                }
+            }
         }
     }
 }
