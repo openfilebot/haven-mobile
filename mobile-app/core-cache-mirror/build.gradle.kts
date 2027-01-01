@@ -15,7 +15,7 @@ dependencies {
     // The reader's communities come from what the wallet holds, not from what it published.
     implementation(project(":core-collections"))
     implementation(project(":core-wallet"))
-    implementation("io.github.haven-hvn:foc-cache:0.11.0")
+    implementation("io.github.haven-hvn:foc-cache:0.12.0")
     implementation(libs.kotlinx.coroutines)
     implementation(libs.kotlinx.datetime)
     implementation(libs.androidx.room.runtime)
@@ -27,5 +27,6 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     ksp("com.google.dagger:hilt-compiler:2.61")
     // Real org.json on the JVM test classpath: android.jar stubs throw RuntimeException("Stub!").
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation("org.json:json:20260814")
 }

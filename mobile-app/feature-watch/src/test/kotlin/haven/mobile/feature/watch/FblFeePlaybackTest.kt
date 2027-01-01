@@ -108,8 +108,8 @@ class FblFeePlaybackTest {
 
     @Test
     fun `multi-part FBL FEE Scheme 2 blob range-decrypts across leaf boundaries and tail seeks`() {
-        // 2048-byte FEE chunks sliced into 3500-byte FBL leaves so FEE chunks straddle leaf boundaries.
-        val feeBlob = buildFeeScheme2Blob(kek = kek, cek = cek, plaintext = plaintext, chunkSize = 2048)
+        // The minimum 4096-byte FEE chunks straddle the 3500-byte FBL leaves.
+        val feeBlob = buildFeeScheme2Blob(kek = kek, cek = cek, plaintext = plaintext, chunkSize = 4096)
         val fblSource = buildMultiLeafFblSource(feeBlob, leafSize = 3500)
 
         ProgressiveCarFeeRangeSource(fblSource).use { rangeSource ->
@@ -152,7 +152,7 @@ class FblFeePlaybackTest {
     @Test
     fun `FBL video streams on first play, refreshes residency on completion, and plays locally offline on second play`() =
         runTest(testDispatcher) {
-            val feeBlob = buildFeeScheme2Blob(kek = kek, cek = cek, plaintext = plaintext, chunkSize = 2048)
+            val feeBlob = buildFeeScheme2Blob(kek = kek, cek = cek, plaintext = plaintext, chunkSize = 4096)
             val manifestCid = "bafkzcibfblmanifest00000000000000000000000000000000000000000000"
             val media = fblMediaItem(manifestCid)
 
