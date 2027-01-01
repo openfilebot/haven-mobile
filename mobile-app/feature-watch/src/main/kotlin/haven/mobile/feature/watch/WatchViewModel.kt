@@ -23,7 +23,7 @@ import haven.mobile.core.collections.GateAccessChecker
 import haven.mobile.core.collections.gateKeyOrNull
 import haven.mobile.core.crypto.AesKeyCache
 import haven.mobile.core.crypto.HavenCipher
-import haven.mobile.core.crypto.stripCarContainer
+import haven.mobile.core.cache.stagingPayload
 import haven.mobile.core.domain.ContentCacheStatus
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.KeyGateVerdict
@@ -938,7 +938,7 @@ class WatchViewModel @Inject constructor(
         }
         var cipherBytes = 0L
         var plainBytes = 0L
-        val ciphertext = havenCache.streamLive(piece).onEach { cipherBytes += it.size }.stripCarContainer()
+        val ciphertext = havenCache.stagingPayload(piece).onEach { cipherBytes += it.size }
         val plaintext = if (contentKey == null) {
             ciphertext
         } else {
@@ -1458,7 +1458,7 @@ class WatchViewModel @Inject constructor(
             ) ?: return@withContext null
             val plaintext = havenCipher.decryptStream(
                 key,
-                havenCache.streamLive(piece).stripCarContainer(),
+                havenCache.stagingPayload(piece),
                 null,
             )
             (if (keepUnlocked) unlockedStore.write(piece.pieceCid, plaintext)

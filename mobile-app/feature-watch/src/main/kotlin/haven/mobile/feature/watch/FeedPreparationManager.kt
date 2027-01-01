@@ -9,7 +9,7 @@ import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.crypto.AesKeyCache
 import haven.mobile.core.crypto.HavenCipher
-import haven.mobile.core.crypto.stripCarContainer
+import haven.mobile.core.cache.stagingPayload
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.haven.aol.HavenAol
@@ -280,7 +280,7 @@ class FeedPreparationManager @Inject constructor(
 
         // Staged-file warming (Scheme-1 blobs, already-cached pieces, clear media):
         // one live pass into the spool/unlocked store.
-        val ciphertext = havenCache.streamLive(piece).stripCarContainer()
+        val ciphertext = havenCache.stagingPayload(piece)
         val plaintext = if (contentKey == null) {
             ciphertext
         } else {

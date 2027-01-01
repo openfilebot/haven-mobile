@@ -9,6 +9,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-crypto"))
+    testImplementation(libs.mockk)
     implementation(project(":core-domain"))
     implementation(project(":core-wallet"))
     implementation("io.github.haven-hvn:foc-cache:0.13.0")
