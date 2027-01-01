@@ -21,6 +21,7 @@ internal suspend fun FocCache.openAuthenticated(
 ): cloud.filecoin.foc.cache.FeePlayback? {
     val index = RawIdentityStore(config.cacheDir)
     val eligible = piece.unixFsRoot == null && piece.pieceCid.startsWith("bafkzcib")
+    if (eligible) knownManifest(piece)?.let { return it.open(this, key, policy) }
     val known = if (eligible) index.lookup(piece) else null
     // Once identified, foc owns all source selection, including device hits.
     if (known != null) return openFeePlayback(known, key, policy)
@@ -28,7 +29,9 @@ internal suspend fun FocCache.openAuthenticated(
     // file(), even if eviction races a device availability check.
     if (policy != RetrievalPolicy.LocalFirst) throw IOException("Verified playback identity unavailable")
     if (!eligible || !exists(piece.pieceCid)) return null
-    val ref = singleBlockCandidate(file(piece), piece) ?: return null
+    var multipart = false
+    val ref = singleBlockCandidate(file(piece), piece) { multipart = true } ?: return null
+    if (multipart) return openDeviceManifest(ref, key, policy)
     // A first-use identity must come from a fully verified local CAR, not a LAN range.
     val player = openFeePlayback(ref, key, RetrievalPolicy.DeviceOnly)
     try {
@@ -74,11 +77,18 @@ internal suspend fun FocCache.openPlaybackRaw(piece: PieceRef): RawContentReader
 }
 
 /** Bounded framing check only. The shared reader is the authority for all bytes. */
-internal fun singleBlockCandidate(file: File, piece: PieceRef): RawContentRef? =
+internal fun singleBlockCandidate(
+    file: File,
+    piece: PieceRef,
+    onManifest: (() -> Unit)? = null,
+): RawContentRef? =
     RandomAccessFile(file, "r").use { input ->
         val prefix = ByteArray(minOf(input.length(), 8192L).toInt())
         input.readFully(prefix)
-        if (CarV1.isFblManifestCandidatePrefix(prefix)) return null
+        if (CarV1.isFblManifestCandidatePrefix(prefix)) {
+            if (onManifest == null) return null
+            onManifest()
+        }
         var pos = 0
         fun length(): Long? {
             var value = 0L
