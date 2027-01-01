@@ -44,6 +44,10 @@ class StreamingSession(
     @Volatile
     private var closed = false
 
+    init {
+        if (source is AuthenticatedSource) source.retire = ::close
+    }
+
     val isClosed: Boolean get() = closed
 
     /** Number of DataSources currently borrowing this session (diagnostics/tests). */
