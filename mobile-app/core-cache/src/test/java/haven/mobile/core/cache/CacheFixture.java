@@ -9,6 +9,6 @@ final class CacheFixture {
     private CacheFixture() {}
 
     static FocCache create(Config config, Retriever retriever) {
-        return FocCache.Companion.forJvmTest(config, retriever);
+        return FocCache.Companion.forJvmTest(config, retriever, true);
     }
 }

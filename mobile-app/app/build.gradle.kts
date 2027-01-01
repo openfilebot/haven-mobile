@@ -25,12 +25,12 @@ val localProps = Properties().apply {
 android {
     namespace = "haven.mobile.app"
     compileSdk = 37
-    compileSdkMinor = 1
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "haven.mobile"
         minSdk = 36
-        // targetSdk comes from the haven.android.application convention (36).
+        // targetSdk comes from the haven.android.application convention (37).
         // CI passes `-PversionCode=<run_number>` and a tag-derived `-PversionName`
         // (see .github/workflows/android.yml) so release APKs carry their release
         // identity instead of a hard-coded 1 / 0.1.0; local builds keep the defaults.
@@ -97,7 +97,7 @@ android {
         }
     }
 
-    // Required by io.github.haven-hvn:foc-cache:0.15.0 (declares core library
+    // Required by io.github.haven-hvn:foc-cache:0.16.0 (declares core library
     // desugaring in its AAR metadata). Source/target compat comes from the
     // haven.android.application convention plugin; only the flag is set here.
     compileOptions {

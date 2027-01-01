@@ -4,7 +4,7 @@ plugins {
 
 android {
     compileSdk = 37
-    compileSdkMinor = 1
+    compileSdkMinor = 2
 
     defaultConfig {
         // Golden baseline: Android 16 (API 36) only. No backwards-compat shims,
@@ -12,7 +12,7 @@ android {
         // edge-to-edge, predictive back and large-screen rules are assumed.
         // (Desugaring is still enabled in :app — foc-cache 0.8.0 requires it.)
         minSdk = 36
-        targetSdk = 36
+        targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -61,6 +61,8 @@ import kotlinx.coroutines.flow.StateFlow
  */
 @Composable
 fun HavenApp(
+    needsLanPermission: StateFlow<Boolean>,
+    requestPlaybackLan: () -> Unit,
     navController: NavHostController,
     pendingWatchItemId: StateFlow<String?>,
     onConsumeWatchLink: () -> Unit,
@@ -135,6 +137,11 @@ fun HavenApp(
     // the system prompt follows only on Allow. Every exit path records the ask
     // as spent, so the reader is interrupted at most once per install.
     val notificationPermissionPending by playerViewModel.notificationPermissionPending.collectAsState()
+    val needsLan by needsLanPermission.collectAsState()
+    val wantsMedia = currentRoute == AppRoute.Watch.route() || nowPlayingTrack != null
+    LaunchedEffect(needsLan, wantsMedia, notificationPermissionPending) {
+        if (needsLan && wantsMedia && !notificationPermissionPending) requestPlaybackLan()
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {

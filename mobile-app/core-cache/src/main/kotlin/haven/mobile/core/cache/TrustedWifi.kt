@@ -22,6 +22,7 @@ internal data class WifiRoute(
 /** One binding per default network. Retire the previous generation before enabling another. */
 internal class WifiBinding<N : Any>(
     private val revoke: () -> Unit,
+    private val eligible: (Boolean) -> Unit = {},
     private val enable: (N, Inet4Address) -> Unit,
 ) {
     private var current: N? = null
@@ -34,6 +35,7 @@ internal class WifiBinding<N : Any>(
     fun available(network: N) {
         if (closed || current == network) return
         if (current != null || lost) revoke()
+        eligible(false)
         current = network
         lost = false
         route = null
@@ -56,16 +58,24 @@ internal class WifiBinding<N : Any>(
         reconcile(network, false)
     }
 
+    fun retry() {
+        if (!closed) current?.let { reconcile(it, false) }
+    }
+
     private fun reconcile(network: N, transportChanged: Boolean) {
         val target = source?.takeIf { route?.permitsDiscovery() == true }
         if (transportChanged || (bound != null && bound != target)) {
             bound = null
             revoke()
         }
+        eligible(target != null)
         if (target == null || bound == target) return
         try {
             enable(network, target)
             bound = target
+        } catch (_: java.io.IOException) {
+            // foc-cache 0.16 checks the link again before binding. Loss is a local miss.
+            bound = null
         } catch (_: RuntimeException) {
             // Android can withdraw a network or permission during the library's recheck.
             // Never retain a previous authorization or retry on a different transport.
@@ -77,12 +87,14 @@ internal class WifiBinding<N : Any>(
         if (closed || current != network) return
         current = null
         bound = null
+        eligible(false)
         lost = true
         revoke()
     }
 
     fun close() {
         closed = true
+        eligible(false)
         current?.let { revoke() }
         current = null
     }
@@ -91,11 +103,17 @@ internal class WifiBinding<N : Any>(
 /** Only installs the library resolver. LocalFirst/LocalOnly decide when a miss needs it. */
 internal class TrustedWifi private constructor(
     private val manager: ConnectivityManager,
-    cache: FocCache,
+    private val cache: FocCache,
+    private val context: Context,
+    private val pending: (Boolean) -> Unit,
 ) : ConnectivityManager.NetworkCallback(), AutoCloseable {
-    private val binding = WifiBinding<Network>(cache::onNetworkChanged) { network, source ->
+    private val binding = WifiBinding<Network>(cache::onNetworkChanged, { eligible ->
+        pending(eligible && cache.needsLanPermission(context))
+    }) { network, source ->
         cache.enableLanDiscovery(manager, network, source, 500, 3000L)
     }
+
+    @Synchronized fun refreshPermission() = binding.retry()
 
     @Synchronized override fun onAvailable(network: Network) = binding.available(network)
     @Synchronized override fun onLost(network: Network) = binding.lost(network)
@@ -138,9 +156,9 @@ internal class TrustedWifi private constructor(
     }
 
     companion object {
-        fun attach(context: Context, cache: FocCache): TrustedWifi? {
+        fun attach(context: Context, cache: FocCache, pending: (Boolean) -> Unit): TrustedWifi? {
             val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
-            val monitor = TrustedWifi(manager, cache)
+            val monitor = TrustedWifi(manager, cache, context, pending)
             return try {
                 monitor.start()
                 monitor

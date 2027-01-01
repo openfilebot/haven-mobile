@@ -11,6 +11,42 @@ class TrustedWifiTest {
     private val events = mutableListOf<String>()
     private val monitor = WifiBinding<String>({ events.add("revoke") }) { network, _ -> events.add(network) }
 
+    @Test fun lostLinkDuringLibraryCheckDoesNotCrashOrRetainAuthorization() {
+        var attempts = 0
+        val probe = WifiBinding<String>({ events.add("revoke") }) { network, _ ->
+            if (++attempts == 1) throw java.io.IOException("lost LAN")
+            events.add(network)
+        }
+        probe.available("a")
+        probe.capabilities("a", wifi)
+        probe.address("a", ip)
+        assertEquals(emptyList<String>(), events)
+        probe.address("a", ip)
+        probe.address("a", ip)
+        assertEquals(listOf("a"), events)
+    }
+
+    @Test fun permissionGrantRetriesCurrentWifiOnceAndNeverRevivesLostNetwork() {
+        var granted = false
+        var pending = false
+        val probe = WifiBinding<String>({}, { pending = it && !granted }) { network, _ ->
+            if (!granted) throw SecurityException("permission required")
+            events.add(network)
+        }
+        probe.available("wifi")
+        probe.address("wifi", ip)
+        probe.capabilities("wifi", wifi)
+        assertEquals(true, pending)
+        assertEquals(emptyList<String>(), events)
+        granted = true
+        probe.retry()
+        probe.retry()
+        assertEquals(false, pending)
+        probe.lost("wifi")
+        probe.retry()
+        assertEquals(listOf("wifi"), events)
+    }
+
     @Test fun requiresTrustedWifiAndPrivateAddressButNotInternet() {
         for (denied in listOf(wifi.copy(wifi = false), wifi.copy(cellular = true),
             wifi.copy(vpn = true), wifi.copy(trusted = false), wifi.copy(captive = true))) {

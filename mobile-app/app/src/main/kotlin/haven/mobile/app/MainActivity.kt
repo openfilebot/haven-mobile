@@ -29,6 +29,20 @@ import androidx.compose.ui.unit.sp
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    @Inject lateinit var playbackCache: haven.mobile.core.cache.HavenCacheImpl
+
+    private val localNetwork = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { playbackCache.refreshLanPermission() }
+
+    private fun requestPlaybackLan() {
+        if (!playbackCache.needsLanPermission.value || android.os.Build.VERSION.SDK_INT < 37) return
+        val history = getSharedPreferences("playback-permissions", 0)
+        if (history.getBoolean("lan-requested", false)) return
+        history.edit().putBoolean("lan-requested", true).apply()
+        localNetwork.launch(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
+    }
+
     @Inject
     lateinit var shoutboxRepository: ShoutboxRepository
 
@@ -62,6 +76,8 @@ class MainActivity : ComponentActivity() {
                 HavenTheme {
                     val navController = rememberNavController()
                     HavenApp(
+                        needsLanPermission = playbackCache.needsLanPermission,
+                        requestPlaybackLan = ::requestPlaybackLan,
                         navController = navController,
                         pendingWatchItemId = pendingWatchItemId,
                         onConsumeWatchLink = { pendingWatchItemId.value = null },
@@ -99,6 +115,11 @@ class MainActivity : ComponentActivity() {
             try { StartupTracer.log(this, "AppKit.register Throwable", e.stackTraceToString().take(600)) } catch (_: Exception) {}
             Timber.w(e as? Exception ?: Exception(e.message, e), "AppKit.register skipped — wallet connect unavailable until configured")
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        playbackCache.refreshLanPermission()
     }
 
     override fun onNewIntent(intent: Intent) {

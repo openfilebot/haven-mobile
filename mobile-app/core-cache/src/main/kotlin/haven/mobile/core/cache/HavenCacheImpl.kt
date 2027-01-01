@@ -64,7 +64,10 @@ class HavenCacheImpl @Inject constructor(
     private val lock = Mutex()
     private var key: CacheKey? = null
     private var focCache: FocCache? = null
-    private var wifiMonitor: TrustedWifi? = null
+    @Volatile private var wifiMonitor: TrustedWifi? = null
+    private val permissionPending = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val needsLanPermission: kotlinx.coroutines.flow.StateFlow<Boolean> = permissionPending
+    fun refreshLanPermission() { wifiMonitor?.refreshPermission() }
 
     /**
      * Suspending because it reads the current preferences.
@@ -122,7 +125,7 @@ class HavenCacheImpl @Inject constructor(
             )
             val previous = focCache
             wifiMonitor?.close()
-            wifiMonitor = TrustedWifi.attach(context, created)
+            wifiMonitor = TrustedWifi.attach(context, created) { permissionPending.value = it }
             focCache = created
             key = desired
             if (previous !== created) runCatching { previous?.close() }
