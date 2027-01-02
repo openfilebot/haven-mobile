@@ -61,7 +61,6 @@ import haven.mobile.core.design.component.EmptyState
 import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.label
-import haven.mobile.core.xmtp.CompanionReadiness
 import haven.mobile.core.xmtp.HavenFeedCodec
 import haven.mobile.core.xmtp.ShoutboxMessage
 import haven.mobile.core.xmtp.ShoutboxStatus
@@ -123,20 +122,13 @@ fun ShoutboxScreen(
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         HavenTopBar(
             title = "OpenFileBot agent",
-            // Human subtitle: the raw room URL is a settings-grade detail, not a header.
-            // Presence leads once known - an empty-seeming room with no count
-            // reads as broken rather than merely quiet.
-            subtitle = state.memberCount?.takeIf { it > 0 }?.let { count ->
-                "$count in the room · replies judged by what you hold"
-            } ?: "Ask for files — replies judged by what you hold",
-        )
-
-        CompanionReadinessStrip(
-            readiness = state.readiness,
-            isPaired = state.isPaired,
+            subtitle = if (joined) {
+                state.memberCount?.takeIf { it > 0 }?.let { "$it in the room" } ?: "Room chat"
+            } else "Room chat",
         )
 
         val status = state.status
+        val notice = roomNotice(status, state.readiness, state.waitingTimedOut, state.isPaired, state.identityReady)
         when {
             status is ShoutboxStatus.NoWallet -> EmptyState(
                 icon = Icons.Default.Groups,
@@ -147,67 +139,27 @@ fun ShoutboxScreen(
                 onAction = { navController.navigate("onboarding") },
             )
 
-            status is ShoutboxStatus.Error -> ErrorState(
-                title = "Couldn't join the room",
-                message = (status as ShoutboxStatus.Error).message,
-                onRetry = { viewModel.retry() },
-            )
-
             status is ShoutboxStatus.Idle && !state.identityReady -> EmptyState(
                 icon = Icons.Default.Groups,
                 title = "Join the agent room",
-                body = "Your wallet will sign one message to create your XMTP inbox \u2014 no transaction, " +
-                    "no gas. That identity lets the OpenFileBot agent judge replies by what you hold. " +
-                    "It happens once; joining the room after that never asks to sign again.",
+                body = "This is a shared room. Sign one message to create your XMTP inbox. " +
+                    "No gas or payment is required. The agent tailors replies to what your wallet holds.",
                 actionLabel = "Join with one signature",
                 onAction = { viewModel.joinRoom() },
             )
 
-            else -> {
-                if (status is ShoutboxStatus.Connecting || status is ShoutboxStatus.WaitingForGroup) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    )
-                    Text(
-                        text = if (status is ShoutboxStatus.Connecting) {
-                            "Joining XMTP as your wallet…"
-                        } else {
-                            "In the room lobby — waiting for the group to form…"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(
-                            horizontal = HavenSpacing.gutter,
-                            vertical = HavenSpacing.sm,
-                        ),
-                    )
-                    if (status is ShoutboxStatus.WaitingForGroup) {
-                        // Bounded lobby wait: surface an explicit diagnosis once the
-                        // deadline passes instead of spinning indefinitely.
-                        Text(
-                            text = if (state.waitingTimedOut) {
-                                "The room didn't respond in time. Check the status strip above, then retry joining."
-                            } else {
-                                "This usually takes a few seconds. If the room doesn't answer, retry joining."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.waitingTimedOut) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = HavenSpacing.gutter),
-                        )
-                        TextButton(onClick = { viewModel.retry() }) {
-                            Text("Retry joining")
-                        }
-                    }
-                }
+            !joined -> RoomConnection(notice, onRetry = viewModel::retry)
 
+            else -> {
+                Text(
+                    text = notice.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (notice.alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.xs),
+                )
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -362,40 +314,24 @@ private fun parseEnvelopeDraft(raw: String): EnvelopeDraft? {
 }
 
 @Composable
-private fun CompanionReadinessStrip(
-    readiness: CompanionReadiness,
-    isPaired: Boolean,
-) {
-    val (label, isAlert) = when (readiness) {
-        is CompanionReadiness.Checking -> "Checking OpenFileBot companion…" to false
-        is CompanionReadiness.Live -> {
-            val ver = readiness.protocolVersion?.let { "v$it" } ?: "compatible"
-            "Live · $ver${if (isPaired) " · paired" else ""}" to false
-        }
-        is CompanionReadiness.RelayOffline -> "Relay offline — check connection or container relay" to true
-        is CompanionReadiness.AgentNotSeen -> "Agent not seen in this room yet" to true
-        is CompanionReadiness.VersionMismatch ->
-            "Version mismatch (app v${readiness.expected}, agent v${readiness.actual}) — update app or container" to true
-        is CompanionReadiness.EnvMismatch ->
-            "XMTP environment mismatch (app ${readiness.expected}, agent ${readiness.actual})" to true
-    }
-    Surface(
-        color = if (isAlert) {
-            MaterialTheme.colorScheme.errorContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isAlert) {
-                MaterialTheme.colorScheme.onErrorContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.xs),
+private fun RoomConnection(notice: RoomNotice, onRetry: () -> Unit) {
+    val announcement = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    if (notice.alert) {
+        ErrorState(
+            title = notice.title,
+            message = notice.detail,
+            modifier = announcement,
+            onRetry = onRetry,
+        )
+    } else {
+        if (notice.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        EmptyState(
+            icon = Icons.Default.Groups,
+            title = notice.title,
+            body = notice.detail,
+            modifier = announcement,
+            actionLabel = if (notice.retry) "Retry joining" else null,
+            onAction = if (notice.retry) onRetry else null,
         )
     }
 }
