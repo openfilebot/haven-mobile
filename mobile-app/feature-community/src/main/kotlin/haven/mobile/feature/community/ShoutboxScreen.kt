@@ -1,6 +1,10 @@
 package haven.mobile.feature.community
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.imePadding
@@ -53,12 +57,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import haven.mobile.core.design.HavenSpacing
-import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.EmptyState
 import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.label
-import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.xmtp.CompanionReadiness
 import haven.mobile.core.xmtp.HavenFeedCodec
 import haven.mobile.core.xmtp.ShoutboxMessage
@@ -90,10 +92,6 @@ fun ShoutboxScreen(
     viewModel: ShoutboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
-    val composer by viewModel.composer.collectAsState()
-    val draft = composer.draft
-    val pendingEnvelope = composer.envelope
-    val pendingAction = remember(pendingEnvelope) { pendingEnvelope?.let(::parseEnvelopeDraft) }
     val shoutboxEntry by navController.currentBackStackEntryAsState()
     val shoutboxHandle = shoutboxEntry?.savedStateHandle
     val prefill by remember(shoutboxHandle) {
@@ -228,7 +226,7 @@ fun ShoutboxScreen(
                         items = state.messages.asReversed(),
                         key = { it.id },
                     ) { message ->
-                        MessageBubble(
+                        RoomMessage(
                             message = message,
                             onOpenItem = { itemId -> navController.navigate("watch/$itemId") },
                         )
@@ -246,81 +244,91 @@ fun ShoutboxScreen(
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                if (draft.isEmpty() && pendingEnvelope == null && joined) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                            .padding(horizontal = HavenSpacing.gutter),
-                        horizontalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
-                    ) {
-                        listOf("feed", "feed video", "help").forEach { prompt ->
-                            TextButton(
-                                enabled = composer.sending == null,
-                                onClick = { viewModel.sendPrompt(prompt) },
-                            ) {
-                                Text(prompt)
-                            }
-                        }
-                    }
-                }
-                if (pendingAction != null && pendingEnvelope != null) {
-                    PendingActionCard(
-                        action = pendingAction,
-                        enabled = joined && composer.sending == null,
-                        sending = composer.sending == RoomSend.Envelope,
-                        onConfirm = { viewModel.confirmEnvelope(pendingEnvelope) },
-                        onCancel = { viewModel.stageEnvelope(null) },
-                    )
-                }
-                // A failed send stays in the room as one line above the composer;
-                // the draft is kept, so sending again retries the same text.
-                state.sendError?.takeIf { composer.sending == null }?.let { sendError ->
-                    Text(
-                        text = sendError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(
-                            horizontal = HavenSpacing.gutter,
-                            vertical = HavenSpacing.sm,
-                        ),
-                    )
-                }
-                Row(
-                    modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
-                    verticalAlignment = Alignment.Bottom,
+                RoomComposerBar(viewModel, joined, state.sendError)
+            }
+        }
+    }
+}
+
+// Read draft changes here, not in the scope that builds the conversation.
+@Composable
+private fun RoomComposerBar(viewModel: ShoutboxViewModel, joined: Boolean, error: String?) {
+    val composer by viewModel.composer.collectAsState()
+    val draft = composer.draft
+    val pendingEnvelope = composer.envelope
+    val pendingAction = remember(pendingEnvelope) { pendingEnvelope?.let(::parseEnvelopeDraft) }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    if (draft.isEmpty() && pendingEnvelope == null && joined) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+                .padding(horizontal = HavenSpacing.gutter),
+            horizontalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+        ) {
+            listOf("feed", "feed video", "help").forEach { prompt ->
+                TextButton(
+                    enabled = composer.sending == null,
+                    onClick = { viewModel.sendPrompt(prompt) },
                 ) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = viewModel::editDraft,
-                        placeholder = { Text("Message the room") },
-                        maxLines = 4,
-                        shape = RoundedCornerShape(24.dp),
-                        enabled = joined,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = { viewModel.sendDraft() },
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(HavenSpacing.sm))
-                    FilledIconButton(
-                        onClick = { viewModel.sendDraft() },
-                        enabled = joined && draft.isNotBlank() && composer.sending == null,
-                        modifier = Modifier.padding(bottom = 4.dp).size(48.dp),
-                    ) {
-                        if (composer.sending != null) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp).semantics {
-                                    contentDescription = "Sending to room"
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(Icons.Default.Send, contentDescription = "Send to room")
-                        }
-                    }
+                    Text(prompt)
                 }
+            }
+        }
+    }
+    if (pendingAction != null && pendingEnvelope != null) {
+        PendingActionCard(
+            action = pendingAction,
+            enabled = joined && composer.sending == null,
+            sending = composer.sending == RoomSend.Envelope,
+            onConfirm = { viewModel.confirmEnvelope(pendingEnvelope) },
+            onCancel = { viewModel.stageEnvelope(null) },
+        )
+    }
+    // A failed send stays in the room as one line above the composer;
+    // the draft is kept, so sending again retries the same text.
+    error?.takeIf { composer.sending == null }?.let { sendError ->
+        Text(
+            text = sendError,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(
+                horizontal = HavenSpacing.gutter,
+                vertical = HavenSpacing.sm,
+            ),
+        )
+    }
+    Row(
+        modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = viewModel::editDraft,
+            placeholder = { Text("Message the room") },
+            maxLines = 4,
+            shape = RoundedCornerShape(24.dp),
+            enabled = joined,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(
+                onSend = { viewModel.sendDraft() },
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(HavenSpacing.sm))
+        FilledIconButton(
+            onClick = { viewModel.sendDraft() },
+            enabled = joined && draft.isNotBlank() && composer.sending == null,
+            modifier = Modifier.padding(bottom = 4.dp).size(48.dp),
+        ) {
+            if (composer.sending != null) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp).semantics {
+                        contentDescription = "Sending to room"
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(Icons.Default.Send, contentDescription = "Send to room")
             }
         }
     }
@@ -433,63 +441,49 @@ private fun PendingActionCard(
 }
 
 @Composable
-private fun MessageBubble(
+private fun RoomMessage(
     message: ShoutboxMessage,
     onOpenItem: (String) -> Unit,
 ) {
     val mine = message.isMine
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+    val feed = message.feed
+    val time = remember(message.sentAtMs) { formatTime(message.sentAtMs) }
+    val sender = when {
+        mine -> "You"
+        message.isAgent -> "Agent · ${message.senderAddress?.shortAddress() ?: "Room"}"
+        else -> message.senderAddress?.shortAddress() ?: "Member"
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = HavenSpacing.xs),
+        horizontalAlignment = if (mine && feed == null) Alignment.End else Alignment.Start,
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = if (mine) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            modifier = Modifier.widthIn(max = 320.dp),
-        ) {
-            Column(modifier = Modifier.padding(HavenSpacing.md)) {
-                if (!mine) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = message.senderAddress?.shortAddress() ?: "Member",
-                            style = HavenTheme.text.monoSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (message.isAgent) {
-                            Spacer(Modifier.width(HavenSpacing.xs))
-                            Text(
-                                text = "AGENT",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(HavenSpacing.xxs))
-                }
-
-                val feed = message.feed
-                if (feed != null) {
-                    FeedReplyLines(lines = feed, onOpenItem = onOpenItem)
-                } else {
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                Spacer(Modifier.height(HavenSpacing.xxs))
+        Text(
+            text = "$sender · $time",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(HavenSpacing.xs))
+        if (feed != null) {
+            FeedReplyLines(feed, onOpenItem)
+        } else if (mine) {
+            Surface(
+                modifier = Modifier.widthIn(max = 360.dp),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
                 Text(
-                    text = formatTime(message.sentAtMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(if (mine) Alignment.End else Alignment.Start),
+                    text = message.text,
+                    modifier = Modifier.padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }
+        } else {
+            Text(
+                text = message.text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -499,92 +493,61 @@ private fun FeedReplyLines(
     lines: List<HavenFeedCodec.FeedLine>,
     onOpenItem: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs)) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = if (lines.isEmpty()) "Nothing matches" else "From the catalogue",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = catalogueHeading(lines.size),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(bottom = HavenSpacing.xs),
         )
         lines.forEach { line ->
-            if (line.locked) {
-                LockedFeedLine(kind = line.kind, onOpenItem = { onOpenItem(line.id) })
-            } else {
-                OpenableFeedLine(line = line, onOpenItem = onOpenItem)
-            }
-        }
-    }
-}
-
-/** Type-only locked row: no title, owner or action — the facts exist, this row just never receives them. */
-@Composable
-private fun LockedFeedLine(kind: MediaKind, onOpenItem: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clickable(onClick = onOpenItem)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "Locked ${kind.label()} — tap to open its locked page"
-            },
-    ) {
-        Icon(
-            imageVector = Icons.Default.Lock,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(HavenSpacing.xs))
-        Text(
-            text = "${kind.label()} — Locked",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(HavenSpacing.xs))
-        Text(
-            text = "Trade",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
-}
-
-@Composable
-private fun OpenableFeedLine(
-    line: HavenFeedCodec.FeedLine,
-    onOpenItem: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onOpenItem(line.id) }
-            .padding(vertical = HavenSpacing.xxs),
-    ) {
-        Text(
-            text = line.title ?: "Untitled",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = line.kind.label(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            line.owner?.let { owner ->
-                Spacer(Modifier.width(HavenSpacing.xs))
-                Text(
-                    text = owner.shortAddress(),
-                    style = HavenTheme.text.monoSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+            val row = catalogueRow(line.kind.label(), line.locked, line.title, line.owner)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (line.locked) "View access requirements" else "Open item",
+                    ) { onOpenItem(line.id) }
+                    .heightIn(min = 56.dp)
+                    .padding(vertical = HavenSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
+            ) {
+                if (line.locked) {
+                    Icon(
+                        Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = row.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    row.detail?.let { detail ->
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
     }
 }
-
-private fun String.shortAddress(): String =
-    if (startsWith("0x") && length > 12) "${take(6)}…${takeLast(4)}" else this
 
 private fun formatTime(ms: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
