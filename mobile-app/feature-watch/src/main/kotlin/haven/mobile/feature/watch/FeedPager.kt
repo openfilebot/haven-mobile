@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -127,7 +126,6 @@ import haven.mobile.core.design.component.FavouriteButton
 import haven.mobile.core.design.component.KeyStatusChip
 import haven.mobile.core.design.component.MediaKindGlyph
 import haven.mobile.core.design.component.ShareButton
-import haven.mobile.core.design.component.durationLabel
 import haven.mobile.core.design.component.label
 import haven.mobile.core.design.component.rememberArtworkVisual
 import haven.mobile.core.design.component.summaryLine
@@ -737,7 +735,8 @@ private fun FeedPage(
             // and rail clear the sections bar instead of sitting behind it.
             FeedMetaOverlay(
                 item = ready?.item ?: item,
-                showText = !isAudioPage,
+                showText = !isAudioPage && (!item.feedLocked ||
+                    content is ContentState.Ready || content is ContentState.Streaming),
                 // Title hugs the bottom stack: directly above the slim seekbar row on
                 // video (row height + gap), or just above the sections bar otherwise.
                 bottomInset = (if (liveVideo) 56.dp else HavenSpacing.lg) + navClearance,
@@ -937,7 +936,7 @@ private fun LockedFeedPage(kind: MediaKind, onTrade: (() -> Unit)?) {
     }
 }
 
-/** Bottom scrim, title and the one-line facts (`Video · 4:07 · 12 MB · 2d ago`). */
+/** Attach the fade to the caption, not the viewport: large text still sits on dark pixels. */
 @Composable
 private fun FeedMetaOverlay(
     item: MediaItem,
@@ -948,116 +947,89 @@ private fun FeedMetaOverlay(
     showFollow: Boolean = false,
     onToggleFollow: () -> Unit = {},
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        // The scrim exists only to seat bottom text. On audio pages the
-        // stage carries its own title, so drawing an empty gradient over
-        // its lower half was a layer with nothing to say.
-        if (showText) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.45f)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
-                        ),
+    if (!showText) return
+    val fade = HavenSpacing.xxl
+    val fadePx = with(LocalDensity.current) { fade.toPx() }
+    val publisher = remember(item.owner, item.creatorHandle, item.creatorAddress) {
+        feedPublisher(item.owner, item.creatorHandle, item.creatorAddress)
+    }
+    val failed = attestation == AttestationState.FAILED
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(bottom = bottomInset - HavenSpacing.sm)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, MediaControlScrim),
+                        endY = fadePx,
                     ),
+                )
+                .padding(start = HavenSpacing.gutter, top = fade, end = 76.dp, bottom = HavenSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+        ) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (showText) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = HavenSpacing.gutter, end = 76.dp, bottom = bottomInset),
-                verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
-            ) {
+            // A long summary must never crowd out a failed check. Keep the verdict
+            // independent of the publisher: it applies to this item, not their name.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (failed || attestation == AttestationState.VERIFIED) {
+                    val tint = if (failed) Color(0xFFFFC1B8) else Color.White
+                    Icon(
+                        imageVector = if (failed) Icons.Default.Error else Icons.Default.VerifiedUser,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(HavenSpacing.xs))
+                    Text(
+                        text = if (failed) "Failed check" else "Verified",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tint,
+                    )
+                    Spacer(Modifier.width(HavenSpacing.sm))
+                }
                 Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    maxLines = 2,
+                    text = item.summaryLine(),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (publisher != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    item.durationLabel()?.let { duration ->
-                        Surface(
-                            shape = MaterialTheme.shapes.extraSmall,
-                            color = Color.Black.copy(alpha = 0.68f),
-                            border = BorderStroke(
-                                HavenSpacing.hairline,
-                                Color.White.copy(alpha = 0.14f),
-                            ),
-                        ) {
-                            Text(
-                                text = duration,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                modifier = Modifier.padding(
-                                    horizontal = HavenSpacing.sm,
-                                    vertical = HavenSpacing.xxs,
-                                ),
-                            )
-                        }
-                        Spacer(Modifier.width(HavenSpacing.sm))
-                    }
                     Text(
-                        text = item.summaryLine(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.75f),
+                        text = publisher,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // Trust state for the playing item (migrated from the retired
-                    // Feed tab's badges): only the decisive verdicts show here;
-                    // unverified is the common case and stays in Details.
-                    when (attestation) {
-                        AttestationState.VERIFIED -> {
-                            Spacer(Modifier.width(HavenSpacing.sm))
-                            Icon(
-                                imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = "Attestation verified",
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(Modifier.width(HavenSpacing.xxs))
+                    if (showFollow) {
+                        Spacer(Modifier.width(HavenSpacing.sm))
+                        val action = if (following) "Unfollow" else "Follow"
+                        TextButton(
+                            onClick = onToggleFollow,
+                            modifier = Modifier
+                                .heightIn(min = HavenSpacing.touchTarget)
+                                .semantics { contentDescription = "$action $publisher" },
+                        ) {
                             Text(
-                                text = "Verified",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.85f),
+                                text = if (following) "Following" else "+ Follow",
+                                modifier = Modifier.clearAndSetSemantics { },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (following) Color.White else MediaControlAccent,
                             )
                         }
-                        AttestationState.FAILED -> {
-                            Spacer(Modifier.width(HavenSpacing.sm))
-                            Icon(
-                                imageVector = Icons.Default.Error,
-                                contentDescription = "Attestation failed",
-                                tint = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(Modifier.width(HavenSpacing.xxs))
-                            Text(
-                                text = "Failed check",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.errorContainer,
-                            )
-                        }
-                        else -> Unit
-                    }
-                }
-                if (showFollow) {
-                    Surface(
-                        onClick = onToggleFollow,
-                        shape = MaterialTheme.shapes.large,
-                        color = Color.Black.copy(alpha = 0.45f),
-                        border = BorderStroke(HavenSpacing.hairline, Color.White.copy(alpha = 0.25f)),
-                    ) {
-                        Text(
-                            text = if (following) "Following" else "+ Follow",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xxs),
-                        )
                     }
                 }
             }
