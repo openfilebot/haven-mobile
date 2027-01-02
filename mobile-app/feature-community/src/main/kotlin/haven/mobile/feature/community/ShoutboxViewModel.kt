@@ -1,5 +1,8 @@
 package haven.mobile.feature.community
 
+import androidx.lifecycle.SavedStateHandle
+import haven.mobile.core.xmtp.ShoutboxStatus
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -14,6 +17,7 @@ import javax.inject.Inject
 @HiltViewModel
 class ShoutboxViewModel @Inject constructor(
     private val repository: ShoutboxRepository,
+    private val saved: SavedStateHandle,
 ) : ViewModel() {
 
     val state: StateFlow<haven.mobile.core.xmtp.ShoutboxUiState> = repository.state
@@ -42,13 +46,35 @@ class ShoutboxViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Sends [text]; [onResult] reports whether it went out, so the composer only
-     * clears a draft that actually sent. A failed send keeps the text for a retry
-     * and surfaces as the repository's sendError line above the composer.
-     */
-    fun send(text: String, onResult: (Boolean) -> Unit = {}) {
-        viewModelScope.launch { onResult(repository.send(text)) }
+    // Persist only editable content, never a send command. Restoration must not post to the room.
+    private val mutableComposer = MutableStateFlow(
+        RoomComposer(draft = saved.get<String>("roomDraft").orEmpty(), envelope = saved.get<String>("roomEnvelope")),
+    )
+    internal val composer: StateFlow<RoomComposer> = mutableComposer
+
+    private fun update(next: RoomComposer) {
+        saved["roomDraft"] = next.draft
+        saved["roomEnvelope"] = next.envelope
+        mutableComposer.value = next
+    }
+
+    fun editDraft(text: String) = update(composer.value.edit(text))
+    fun stageEnvelope(text: String?) = update(composer.value.stage(text))
+    fun sendDraft() = submit(RoomSend.Draft, composer.value.draft)
+    fun sendPrompt(prompt: String) = submit(RoomSend.Prompt, prompt)
+    fun confirmEnvelope(raw: String) = submit(RoomSend.Envelope, raw)
+
+    private fun submit(kind: RoomSend, text: String) {
+        val next = composer.value.begin(kind, text, state.value.status is ShoutboxStatus.Joined) ?: return
+        update(next)
+        viewModelScope.launch {
+            var sent = false
+            try {
+                sent = repository.send(text)
+            } finally {
+                update(composer.value.finish(sent))
+            }
+        }
     }
 
     fun retry() {

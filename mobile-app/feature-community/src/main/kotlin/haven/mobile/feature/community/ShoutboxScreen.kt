@@ -1,6 +1,14 @@
 package haven.mobile.feature.community
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,7 +32,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -35,10 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -86,8 +90,9 @@ fun ShoutboxScreen(
     viewModel: ShoutboxViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
-    var draft by rememberSaveable { mutableStateOf("") }
-    var pendingEnvelope by rememberSaveable { mutableStateOf<String?>(null) }
+    val composer by viewModel.composer.collectAsState()
+    val draft = composer.draft
+    val pendingEnvelope = composer.envelope
     val pendingAction = remember(pendingEnvelope) { pendingEnvelope?.let(::parseEnvelopeDraft) }
     val shoutboxEntry by navController.currentBackStackEntryAsState()
     val shoutboxHandle = shoutboxEntry?.savedStateHandle
@@ -98,9 +103,9 @@ fun ShoutboxScreen(
         val text = prefill?.takeIf { it.isNotBlank() }
         if (text != null) {
             if (text.startsWith(ENVELOPE_PREFIX)) {
-                pendingEnvelope = text
+                viewModel.stageEnvelope(text)
             } else {
-                draft = text
+                viewModel.editDraft(text)
             }
             shoutboxHandle?.remove<String?>(SHOUTBOX_PREFILL_KEY)
         }
@@ -117,7 +122,7 @@ fun ShoutboxScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().imePadding()) {
         HavenTopBar(
             title = "OpenFileBot agent",
             // Human subtitle: the raw room URL is a settings-grade detail, not a header.
@@ -241,83 +246,79 @@ fun ShoutboxScreen(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
-                ) {
-                    listOf("feed", "feed video", "help").forEach { prompt ->
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.clickable(enabled = joined) {
-                                viewModel.send(prompt)
-                            },
-                        ) {
-                            Text(
-                                text = prompt,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xxs),
-                            )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (draft.isEmpty() && pendingEnvelope == null && joined) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                            .padding(horizontal = HavenSpacing.gutter),
+                        horizontalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+                    ) {
+                        listOf("feed", "feed video", "help").forEach { prompt ->
+                            TextButton(
+                                enabled = composer.sending == null,
+                                onClick = { viewModel.sendPrompt(prompt) },
+                            ) {
+                                Text(prompt)
+                            }
                         }
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 if (pendingAction != null && pendingEnvelope != null) {
                     PendingActionCard(
                         action = pendingAction,
-                        enabled = joined,
-                        onConfirm = {
-                            val raw = pendingEnvelope ?: return@PendingActionCard
-                            viewModel.send(raw) { sent -> if (sent) pendingEnvelope = null }
-                        },
-                        onCancel = { pendingEnvelope = null },
+                        enabled = joined && composer.sending == null,
+                        sending = composer.sending == RoomSend.Envelope,
+                        onConfirm = { viewModel.confirmEnvelope(pendingEnvelope) },
+                        onCancel = { viewModel.stageEnvelope(null) },
                     )
                 }
                 // A failed send stays in the room as one line above the composer;
                 // the draft is kept, so sending again retries the same text.
-                state.sendError?.let { sendError ->
+                state.sendError?.takeIf { composer.sending == null }?.let { sendError ->
                     Text(
                         text = sendError,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(
                             horizontal = HavenSpacing.gutter,
                             vertical = HavenSpacing.sm,
                         ),
                     )
                 }
                 Row(
-                    modifier = Modifier.padding(HavenSpacing.gutter),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
                     OutlinedTextField(
                         value = draft,
-                        onValueChange = { draft = it },
-                        placeholder = { Text("Message the room — try \u201cfeed\u201d or \u201cask \u2026\u201d") },
-                        singleLine = true,
+                        onValueChange = viewModel::editDraft,
+                        placeholder = { Text("Message the room") },
+                        maxLines = 4,
+                        shape = RoundedCornerShape(24.dp),
                         enabled = joined,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (draft.isNotBlank() && joined) {
-                                    viewModel.send(draft) { sent -> if (sent) draft = "" }
-                                }
-                            },
+                            onSend = { viewModel.sendDraft() },
                         ),
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(HavenSpacing.sm))
-                    IconButton(
-                        onClick = {
-                            viewModel.send(draft) { sent -> if (sent) draft = "" }
-                        },
-                        enabled = joined && draft.isNotBlank(),
+                    FilledIconButton(
+                        onClick = { viewModel.sendDraft() },
+                        enabled = joined && draft.isNotBlank() && composer.sending == null,
+                        modifier = Modifier.padding(bottom = 4.dp).size(48.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Send,
-                            contentDescription = "Send message",
-                        )
+                        if (composer.sending != null) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp).semantics {
+                                    contentDescription = "Sending to room"
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Default.Send, contentDescription = "Send to room")
+                        }
                     }
                 }
             }
@@ -395,6 +396,7 @@ private fun CompanionReadinessStrip(
 private fun PendingActionCard(
     action: EnvelopeDraft,
     enabled: Boolean,
+    sending: Boolean,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -422,7 +424,7 @@ private fun PendingActionCard(
                 TextButton(onClick = onConfirm, enabled = enabled) {
                     Text("Confirm & send")
                 }
-                TextButton(onClick = onCancel) {
+                TextButton(onClick = onCancel, enabled = !sending) {
                     Text("Cancel")
                 }
             }
