@@ -279,7 +279,7 @@ fun LibraryScreen(
                                 followingOnly = state.followingOnly,
                                 followingCount = state.followingCount,
                                 onToggleFollowing = viewModel::toggleFollowingOnly,
-                                onClearFilters = viewModel::clearLibraryFilters,
+                                onClearFilters = viewModel::clearLibraryChips,
                                 matchCount = state.items.size,
                                 onCollapse = { headerExpanded = false },
                             )
@@ -442,6 +442,8 @@ fun LibraryScreen(
                     typesEmpty -> "Show all types"
                     seenHiddenEmpty -> "Show opened items"
                     state.offlineOnly -> "Include other items"
+                    state.favouritesOnly || state.followingOnly -> "Clear filters"
+                    state.query.isNotBlank() -> "Clear search"
                     else -> "Clear filters"
                 }
                 val onEmptyAction: () -> Unit = {
@@ -455,6 +457,8 @@ fun LibraryScreen(
                         viewModel.showOpenedItems()
                     } else if (state.offlineOnly) {
                         viewModel.toggleOfflineOnly()
+                    } else if (state.favouritesOnly || state.followingOnly) {
+                        viewModel.clearLibraryChips()
                     } else {
                         viewModel.clearLibraryFilters()
                     }
@@ -486,7 +490,7 @@ fun LibraryScreen(
                         onToggleOffline = viewModel::toggleOfflineOnly,
                         onToggleFavourites = viewModel::toggleFavouritesOnly,
                         onToggleFollowing = viewModel::toggleFollowingOnly,
-                        onClearFilters = viewModel::clearLibraryFilters,
+                        onClearFilters = viewModel::clearLibraryChips,
                         onToggleShowHidden = viewModel::toggleShowHidden,
                         onToggleLayout = viewModel::toggleShelfLayout,
                         onSwitchToFeed = { viewModel.setDisplayMode(LibraryDisplayMode.FEED) },
@@ -730,8 +734,11 @@ internal fun LibraryHeader(
         // searching, the keyboard covers the feed rail, so the rail's Filters toggle
         // must not be the only way back out. In the Archive Shelf the header is fixed
         // above the scroll. Only show a reset there when something is active.
-        val filtered = query.isNotBlank() || selected != LibraryCategory.ALL ||
-            offlineOnly || favouritesOnly || followingOnly
+        val chips = remember(selected, offlineOnly, favouritesOnly, followingOnly) {
+            libraryChips(selected, offlineOnly, favouritesOnly, followingOnly)
+        }
+        val narrowed = chips.any { it.removable }
+        val filtered = query.isNotBlank() || narrowed
         if (onCollapse != null || filtered) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -744,7 +751,9 @@ internal fun LibraryHeader(
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onClearFilters) { Text("Clear filters") }
+                    if (narrowed) {
+                        TextButton(onClick = onClearFilters) { Text("Clear filters") }
+                    }
                 }
                 if (onCollapse != null) {
                     TextButton(onClick = onCollapse) { Text("Done") }
@@ -756,111 +765,63 @@ internal fun LibraryHeader(
             onValueChange = onQueryChange,
             placeholder = "Search this library",
         )
-        Spacer(Modifier.height(HavenSpacing.md))
+        // Keep a single row even with a keyboard open. Return to active chips
+        // only when a filter changes, never on typing or background count updates.
+        val scroll = rememberScrollState()
+        LaunchedEffect(chips) { scroll.scrollTo(0) }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(scroll),
             horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
         ) {
-            // Residency first: it is a different axis from kind, and the one a reader reaches for
-            // when the signal drops.
-            FilterChip(
-                selected = offlineOnly,
-                onClick = onToggleOffline,
-                label = {
-                    Text(
-                        text = if (offlineCount > 0) "On device $offlineCount" else "On device",
-                        style = MaterialTheme.typography.labelMedium,
+            chips.forEach { chip ->
+                androidx.compose.runtime.key(chip.filter) {
+                    val count = when (val filter = chip.filter) {
+                        LibraryFilter.Device -> offlineCount
+                        LibraryFilter.Favourites -> favouriteCount
+                        LibraryFilter.Following -> followingCount
+                        is LibraryFilter.Category -> counts[filter.kind] ?: 0
+                    }
+                    val icon = when (chip.filter) {
+                        LibraryFilter.Device -> Icons.Default.CloudDone
+                        LibraryFilter.Favourites -> if (chip.removable) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+                        LibraryFilter.Following -> Icons.Default.PersonAdd
+                        is LibraryFilter.Category -> null
+                    }
+                    FilterChip(
+                        selected = chip.selected,
+                        enabled = chip.enabled(count),
+                        onClick = {
+                            when (val filter = chip.filter) {
+                                LibraryFilter.Device -> onToggleOffline()
+                                LibraryFilter.Favourites -> onToggleFavourites()
+                                LibraryFilter.Following -> onToggleFollowing()
+                                is LibraryFilter.Category -> onCategoryChange(chip.categoryTarget())
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = chip.label(count),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        },
+                        leadingIcon = if (icon == null) null else {
+                            { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        },
+                        trailingIcon = if (!chip.removable) null else {
+                            { Icon(Icons.Default.Close, contentDescription = "Remove filter", modifier = Modifier.size(16.dp)) }
+                        },
+                        shape = MaterialTheme.shapes.small,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
                     )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.CloudDone,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                shape = MaterialTheme.shapes.small,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-            )
-
-            // Hearts second: a local bookmark axis, like Offline, counted on the chip.
-            FilterChip(
-                selected = favouritesOnly,
-                onClick = onToggleFavourites,
-                label = {
-                    Text(
-                        text = if (favouriteCount > 0) "Favourites $favouriteCount" else "Favourites",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (favouritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                shape = MaterialTheme.shapes.small,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-            )
-
-            // Following third: publishers, not items — the persistent form of
-            // publisher search (follow from a playing item's meta or Details).
-            FilterChip(
-                selected = followingOnly,
-                onClick = onToggleFollowing,
-                label = {
-                    Text(
-                        text = if (followingCount > 0) "Following $followingCount" else "Following",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.PersonAdd,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                shape = MaterialTheme.shapes.small,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-            )
-
-            LibraryCategory.entries.forEach { category ->
-                val count = counts[category] ?: 0
-                FilterChip(
-                    selected = category == selected,
-                    onClick = { onCategoryChange(category) },
-                    enabled = count > 0 || category == LibraryCategory.ALL,
-                    label = {
-                        Text(
-                            text = if (count > 0) "${category.label} $count" else category.label,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    },
-                    shape = MaterialTheme.shapes.small,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                )
+                }
             }
         }
-        Spacer(Modifier.height(HavenSpacing.md))
+        Spacer(Modifier.height(HavenSpacing.xs))
     }
 }
 

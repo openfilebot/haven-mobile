@@ -477,6 +477,11 @@ class LibraryViewModel @Inject constructor(
     /** Reset only this screen's filters, never the viewer's saved visibility choices. */
     fun clearLibraryFilters() {
         query.value = ""
+        clearLibraryChips()
+    }
+
+    /** Broaden the current search without deleting the words the reader typed. */
+    fun clearLibraryChips() {
         category.value = LibraryCategory.ALL
         offlineOnly.value = false
         favouritesOnly.value = false

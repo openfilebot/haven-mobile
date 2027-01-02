@@ -105,6 +105,11 @@ class LibraryRefreshTest {
         viewModel.toggleFollowingOnly()
         assertTrue(ready().items.isEmpty())
 
+        viewModel.clearLibraryChips()
+        assertEquals("unmatched", ready().query)
+        assertEquals(LibraryCategory.ALL, ready().category)
+        assertTrue(!ready().offlineOnly && !ready().favouritesOnly && !ready().followingOnly)
+
         viewModel.clearLibraryFilters()
         viewModel.clearLibraryFilters()
         assertEquals(before, ready())
