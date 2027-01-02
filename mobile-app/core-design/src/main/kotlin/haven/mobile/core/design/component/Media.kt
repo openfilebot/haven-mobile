@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Downloading
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import haven.mobile.core.domain.LocalUnlock
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -83,8 +85,7 @@ fun MediaRow(
     caption: String? = null,
     /** Long-press action (library: enters selection with the item checked); null disables. */
     onLongClick: (() -> Unit)? = null,
-    /** True once the unlock key is held — shows the Unlocked chip. */
-    keyReady: Boolean = false,
+    unlock: LocalUnlock? = null,
     /** Extracted cover-art slot file; null (or an empty slot) falls back to the kind glyph. */
     artworkFile: File? = null,
 ) {
@@ -134,18 +135,10 @@ fun MediaRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            OfflineLine(item, unlock)
         }
         Spacer(Modifier.width(HavenSpacing.sm))
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
-        ) {
-            if (cacheChipVisibleInList(item.contentCacheStatus)) {
-                CacheStatusChip(status = item.contentCacheStatus, compact = true)
-            }
-            if (keyReady) {
-                KeyStatusChip(compact = true)
-            }
+        Column(horizontalAlignment = Alignment.End) {
             if (attestation != null) {
                 AttestationBadge(state = attestation, compact = true)
             }
@@ -154,13 +147,7 @@ fun MediaRow(
 }
 
 /**
- * Grid card. Full-bleed square art with a glass title strip over the bottom edge — the grid
- * is the visual layout, so the face carries the title and status chips only, and the list
- * row keeps the caption, summary line, and full facts.
- *
- * The glass reflects the cover: its scrim is a gradient of the artwork's own dominant
- * color, darkened for contrast, so each card is tinted by its album. Items without art
- * get the same layout over the kind plate with a neutral scrim.
+ * Square cover with a separate caption so playback readiness never covers the art or actions.
  *
  * `selected` mirrors the row: a non-null value overlays a checkbox while the card itself
  * stays the single tap target.
@@ -175,8 +162,7 @@ fun MediaCard(
     selected: Boolean? = null,
     /** Long-press action (library: enters selection with the item checked); null disables. */
     onLongClick: (() -> Unit)? = null,
-    /** True once the unlock key is held — shows the Unlocked chip. */
-    keyReady: Boolean = false,
+    unlock: LocalUnlock? = null,
     /** Extracted cover-art slot file; null (or an empty slot) falls back to the kind plate. */
     artworkFile: File? = null,
     /**
@@ -205,98 +191,73 @@ fun MediaCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(HavenSpacing.hairline, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f),
-        ) {
-            val visual = rememberArtworkVisual(artworkFile, ARTWORK_CARD_TARGET_PX)
-            val art = visual?.bitmap
-            if (art == null) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = item.kind.icon(),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(32.dp),
-                        )
-                    }
-                }
-            } else {
-                Image(
-                    bitmap = art.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            // Glass: transparent at the top so the art shows through, settling into the
-            // cover's own darkened color behind the title.
-            val scrim = scrimBase(visual?.dominant)
+        Column {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .fillMaxHeight(0.44f)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, scrim.copy(alpha = 0.92f)),
-                        ),
-                    )
-                    .padding(HavenSpacing.md),
-                contentAlignment = Alignment.BottomStart,
+                    .aspectRatio(1f),
             ) {
+                val visual = rememberArtworkVisual(artworkFile, ARTWORK_CARD_TARGET_PX)
+                val art = visual?.bitmap
+                if (art == null) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = item.kind.icon(),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Image(
+                        bitmap = art.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                // Selection wins the corner while it lasts; otherwise the heart and status
+                // chips stack here, heart first.
+                if (selected != null || onToggleFavourite != null || onShareClick != null || attestation != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(HavenSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+                    ) {
+                        if (selected != null) {
+                            Checkbox(checked = selected, onCheckedChange = null)
+                        } else {
+                            if (onToggleFavourite != null) {
+                                FavouriteButton(
+                                    isFavourite = item.isFavourite,
+                                    onToggle = onToggleFavourite,
+                                )
+                            }
+                            if (onShareClick != null) {
+                                ShareButton(onClick = onShareClick)
+                            }
+                            if (attestation != null) {
+                                AttestationBadge(state = attestation, compact = true)
+                            }
+                        }
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().padding(HavenSpacing.md)) {
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(HavenSpacing.sm),
-                contentAlignment = Alignment.TopEnd,
-            ) {
-                if (cacheChipVisibleInList(item.contentCacheStatus)) {
-                    CacheStatusChip(status = item.contentCacheStatus, compact = true)
-                }
-            }
-            // Selection wins the corner while it lasts; otherwise the heart and status
-            // chips stack here, heart first.
-            if (selected != null || onToggleFavourite != null || onShareClick != null || keyReady || attestation != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(HavenSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
-                ) {
-                    if (selected != null) {
-                        Checkbox(checked = selected, onCheckedChange = null)
-                    } else {
-                        if (onToggleFavourite != null) {
-                            FavouriteButton(
-                                isFavourite = item.isFavourite,
-                                onToggle = onToggleFavourite,
-                            )
-                        }
-                        if (onShareClick != null) {
-                            ShareButton(onClick = onShareClick)
-                        }
-                        if (keyReady) {
-                            KeyStatusChip(compact = true)
-                        }
-                        if (attestation != null) {
-                            AttestationBadge(state = attestation, compact = true)
-                        }
-                    }
-                }
+                OfflineLine(item, unlock)
             }
         }
     }
@@ -325,6 +286,28 @@ fun FavouriteButton(
             tint = if (isFavourite) MediaControlAccent else Color.White,
             modifier = Modifier.size(22.dp),
         )
+    }
+}
+
+/** Text can wrap at large font scales; the icon is decorative, not a second TalkBack label. */
+@Composable
+private fun OfflineLine(item: MediaItem, unlock: LocalUnlock?) {
+    val state = offlineReadiness(item.contentCacheStatus, item.isEncrypted, item.feedLocked, unlock) ?: return
+    val accents = HavenTheme.accents
+    val (icon, tint) = when (state) {
+        OfflineReadiness.READY -> Icons.Default.CloudDone to accents.cacheCached
+        OfflineReadiness.UNLOCK -> Icons.Default.Lock to MaterialTheme.colorScheme.primary
+        OfflineReadiness.EXPIRED -> Icons.Default.Schedule to accents.cacheExpired
+        OfflineReadiness.ON_DEVICE -> Icons.Default.CloudDone to MaterialTheme.colorScheme.onSurfaceVariant
+        OfflineReadiness.PARTIAL, OfflineReadiness.DOWNLOAD -> Icons.Default.Downloading to accents.cacheFetching
+    }
+    Row(
+        modifier = Modifier.padding(top = HavenSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Text(state.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

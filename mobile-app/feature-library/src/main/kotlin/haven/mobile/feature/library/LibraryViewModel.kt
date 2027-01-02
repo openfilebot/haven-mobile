@@ -11,6 +11,8 @@ import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.domain.ContentCacheStatus
+import haven.mobile.core.domain.LocalUnlock
+import kotlinx.coroutines.isActive
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WatchUnavailableNotice
@@ -247,9 +249,9 @@ class LibraryViewModel @Inject constructor(
     /** Checked item ids in the Archive Shelf (unlocked rows only; locked rows cannot be checked). */
     val selectedIds: StateFlow<Set<String>> = _selectedIds.asStateFlow()
 
-    private val _keyReadyIds = MutableStateFlow<Set<String>>(emptySet())
-    /** Item ids whose decryption key or staged plaintext is already held on device. */
-    val keyReadyIds: StateFlow<Set<String>> = _keyReadyIds.asStateFlow()
+    private var readinessJob: Job? = null
+    private val _localUnlocks = MutableStateFlow<Map<String, LocalUnlock>>(emptyMap())
+    val localUnlocks = _localUnlocks.asStateFlow()
 
     private val _batchPackState = MutableStateFlow<BatchPackState>(BatchPackState.Idle)
     /** Confirmation, live progress, and terminal report for a batch unlock / offline pack run. */
@@ -393,7 +395,8 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             walletSession.address.collect { address ->
                 clearSelection()
-                _keyReadyIds.value = emptySet()
+                readinessJob?.cancel()
+                _localUnlocks.value = emptyMap()
                 if (address != null) refresh()
             }
         }
@@ -661,7 +664,7 @@ class LibraryViewModel @Inject constructor(
                     succeeded = checked.size,
                     failed = 0,
                 )
-                refreshKeyReadiness(ready.items)
+                (mirror.value as? MirrorState.Ready)?.items?.let { refreshKeyReadiness(it) }
             } else {
                 _batchPackState.value = BatchPackState.Confirming(plan)
             }
@@ -704,9 +707,11 @@ class LibraryViewModel @Inject constructor(
 
     private fun refreshKeyReadiness(items: List<MediaItem>) {
         val engine = offlinePackEngine ?: return
-        viewModelScope.launch {
-            _keyReadyIds.value = runCatching { engine.resolveKeyReadyIds(items) }
-                .getOrDefault(emptySet())
+        val wallet = walletSession.address.value ?: return
+        readinessJob?.cancel()
+        readinessJob = viewModelScope.launch {
+            val result = runCatching { engine.resolveLocalUnlocks(items) }.getOrDefault(emptyMap())
+            if (isActive && wallet == walletSession.address.value) _localUnlocks.value = result
         }
     }
 

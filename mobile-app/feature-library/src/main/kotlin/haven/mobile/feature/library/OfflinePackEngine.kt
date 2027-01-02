@@ -13,6 +13,7 @@ import haven.mobile.core.crypto.HavenCipher
 import haven.mobile.core.cache.stagingPayload
 import haven.mobile.core.domain.KeyGateVerdict
 import haven.mobile.core.domain.MediaItem
+import haven.mobile.core.domain.LocalUnlock
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.MimeSniffer
 import haven.mobile.core.domain.artworkFileFor
@@ -58,25 +59,29 @@ class OfflinePackEngine @Inject constructor(
     @ApplicationContext private val appContext: Context,
 ) {
 
-    /**
-     * Subset of [items] whose decryption key (or already-staged plaintext) is already on
-     * device for the active wallet — drives the `Unlocked` badge in the Archive Shelf and
-     * excludes already-unlocked items from signature estimation.
-     */
-    suspend fun resolveKeyReadyIds(items: List<MediaItem>): Set<String> = withContext(Dispatchers.IO) {
-        val wallet = walletSession.address.value
-        val keepUnlocked = runCatching { havenCache.storesUnlocked() }.getOrDefault(true)
-        val ready = mutableSetOf<String>()
-        for (item in items) {
-            if (item.feedLocked || !item.isEncrypted) continue
-            val cid = item.pieceRef?.pieceCid
-            val hasKey = (cid != null && keepUnlocked && unlockedStore.exists(cid)) ||
-                (cid != null && plaintextSpool.find(cid) != null) ||
-                havenAol.hasSessionKey(item, aesKeyCache, wallet)
-            if (hasKey) ready += item.id
+    /** Planning still needs only the set; the shelf distinguishes a key from a playable file. */
+    suspend fun resolveKeyReadyIds(items: List<MediaItem>): Set<String> =
+        resolveLocalUnlocks(items).filterValues { it != LocalUnlock.NOT_HELD }.keys
+
+    internal suspend fun resolveLocalUnlocks(items: List<MediaItem>): Map<String, LocalUnlock> =
+        withContext(Dispatchers.IO) {
+            val wallet = walletSession.address.value
+            val keepUnlocked = runCatching { havenCache.storesUnlocked() }.getOrDefault(true)
+            val result = mutableMapOf<String, LocalUnlock>()
+            for (item in items) {
+                currentCoroutineContext().ensureActive()
+                if (item.feedLocked || !item.isEncrypted) continue
+                val cid = item.pieceRef?.pieceCid
+                result[item.id] = when {
+                    cid != null && ((keepUnlocked && unlockedStore.exists(cid)) ||
+                        plaintextSpool.find(cid) != null) -> LocalUnlock.STAGED
+                    // Includes wallet-scoped epoch unlocks restored after process restart.
+                    havenAol.hasSessionKey(item, aesKeyCache, wallet) -> LocalUnlock.KEY_HELD
+                    else -> LocalUnlock.NOT_HELD
+                }
+            }
+            result
         }
-        ready
-    }
 
     /**
      * Subset of [items] whose playable plaintext is already materialized on disk (or whose

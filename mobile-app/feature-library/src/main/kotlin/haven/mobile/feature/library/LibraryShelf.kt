@@ -87,7 +87,7 @@ import haven.mobile.core.domain.shareUrl
  *    toggle, refresh action, and a one-tap return to the full-screen feed pager.
  *  - Fixed search + residency/bookmark/kind filter chips above the scroll.
  *  - Type-only [LockedMediaCard] / [LockedMediaRow] for locked entries (zero metadata leak).
- *  - Live `Offline` and `Unlocked` badges per item.
+ *  - Local download and unlock readiness per item.
  *  - Persistent bottom selection bar when items are checked, disclosing the exact wallet
  *    signature count before any prompt fires.
  */
@@ -99,7 +99,7 @@ internal fun LibraryShelfContent(
     walletAddress: String?,
     selecting: Boolean,
     selectedIds: Set<String>,
-    keyReadyIds: Set<String>,
+    localUnlocks: Map<String, haven.mobile.core.domain.LocalUnlock>,
     batchPackState: BatchPackState,
     reconnectBannerLabel: String?,
     reconnectWorking: Boolean,
@@ -355,7 +355,7 @@ internal fun LibraryShelfContent(
                                         },
                                         selected = if (selecting) item.id in selectedIds else null,
                                         caption = item.captionLine(walletAddress),
-                                        keyReady = item.id in keyReadyIds,
+                                        unlock = localUnlocks[item.id],
                                         artworkFile = artFile,
                                     )
                                 }
@@ -401,7 +401,7 @@ internal fun LibraryShelfContent(
                                             else onEnterSelection(item.id)
                                         },
                                         selected = if (selecting) item.id in selectedIds else null,
-                                        keyReady = item.id in keyReadyIds,
+                                        unlock = localUnlocks[item.id],
                                         artworkFile = artFile,
                                         onToggleFavourite = if (selecting) null else ({ onToggleFavouriteItem(item.id) }),
                                         onShareClick = if (selecting) null else ({ shareShelfItem(context, item) }),

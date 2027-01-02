@@ -128,7 +128,7 @@ fun LibraryScreen(
     val displayMode by viewModel.displayMode.collectAsState()
     val selecting by viewModel.selecting.collectAsState()
     val selectedIds by viewModel.selectedIds.collectAsState()
-    val keyReadyIds by viewModel.keyReadyIds.collectAsState()
+    val localUnlocks by viewModel.localUnlocks.collectAsState()
     val batchPackState by viewModel.batchPackState.collectAsState()
     val walletAddress by viewModel.walletAddress.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
@@ -471,7 +471,7 @@ fun LibraryScreen(
                         walletAddress = walletAddress,
                         selecting = selecting,
                         selectedIds = selectedIds,
-                        keyReadyIds = keyReadyIds,
+                        localUnlocks = localUnlocks,
                         batchPackState = batchPackState,
                         reconnectBannerLabel = identityState.active
                             ?.takeIf { !identityState.isLive }
