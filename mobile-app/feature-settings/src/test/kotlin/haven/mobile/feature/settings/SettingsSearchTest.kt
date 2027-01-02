@@ -5,6 +5,22 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class SettingsSearchTest {
+    @Test fun hiddenControlsDoNotCreatePhantomResults() {
+        assertTrue(matchingSettingsSections("debug", false, false).isEmpty())
+        assertTrue(matchingSettingsSections("debug", true, false) == listOf("developer"))
+        for (query in listOf("backup", "recovery phrase", "12 words")) {
+            assertTrue(matchingSettingsSections(query, false, false).isEmpty())
+            assertTrue(matchingSettingsSections(query, false, true) == listOf("security"))
+        }
+    }
+
+    @Test fun visibleResultsFollowScreenOrderAndRecogniseControlLabels() {
+        assertTrue(matchingSettingsSections("disconnect", false, false) == listOf("wallet", "security"))
+        assertTrue(matchingSettingsSections(" WATCHED ", false, false) == listOf("feed"))
+        assertTrue(matchingSettingsSections("offline", false, false) == listOf("storage"))
+        assertFalse("developer" in matchingSettingsSections("", false, true))
+    }
+
 
     @Test
     fun `blank query shows every section`() {

@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
@@ -58,7 +59,13 @@ class MainActivity : ComponentActivity() {
         try { StartupTracer.log(this, "MainActivity.onCreate start") } catch (_: Exception) {}
         // Draw behind the status and navigation bars; `Scaffold` in HavenScreen consumes the
         // insets, so content stays clear of them while the background runs edge to edge.
-        try { enableEdgeToEdge() } catch (e: Throwable) { try { StartupTracer.log(this, "enableEdgeToEdge failed", e.stackTraceToString().take(600)) } catch (_: Exception) {} }
+        try {
+            // The app stays dark even when Android is in light mode.
+            val darkSurface = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            enableEdgeToEdge(statusBarStyle = darkSurface, navigationBarStyle = darkSurface)
+        } catch (e: Throwable) {
+            try { StartupTracer.log(this, "enableEdgeToEdge failed", e.stackTraceToString().take(600)) } catch (_: Exception) {}
+        }
         super.onCreate(savedInstanceState)
         try { StartupTracer.log(this, "MainActivity super.onCreate done") } catch (_: Exception) {}
 
