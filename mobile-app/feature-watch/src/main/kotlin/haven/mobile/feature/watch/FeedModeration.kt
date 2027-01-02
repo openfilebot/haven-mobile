@@ -1,5 +1,12 @@
 package haven.mobile.feature.watch
 
+internal data class FeedUploaderActions(val canBlock: Boolean, val canFollow: Boolean)
+
+internal fun feedUploaderActions(owner: String, wallet: String?): FeedUploaderActions {
+    val other = owner.isNotBlank() && !owner.equals(wallet, ignoreCase = true)
+    return FeedUploaderActions(canBlock = other, canFollow = other && !wallet.isNullOrBlank())
+}
+
 /** Keep the current item, then prefer the next surviving swipe over replaying an earlier page. */
 internal fun pageAfterModeration(before: List<String>, after: List<String>, page: Int): Int {
     if (after.isEmpty()) return -1

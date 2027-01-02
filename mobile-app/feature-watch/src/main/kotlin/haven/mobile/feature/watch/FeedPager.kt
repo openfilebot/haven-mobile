@@ -14,6 +14,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,12 +53,16 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -1876,6 +1882,7 @@ private fun FeedDocumentStage(file: File) {
  * with provenance, tracks and comments instead. This is the rail's one sheet, so there
  * is no separate Comments entry — comments are the section at its bottom.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FeedDetailsSheet(
     media: MediaItem,
@@ -1903,47 +1910,68 @@ private fun FeedDetailsSheet(
     val isPump = !media.feedLocked && pumpFacts != null && !pumpFacts.unlockable
     val effectiveKind = (content as? ContentState.Ready)?.presentationKind ?: media.kind
 
-    // Always available from the "i" sheet, whatever state the item is in:
-    // immersive toggle (closes the sheet so the pure-media mode takes effect),
-    // hide this item, and block its uploader (two taps, confirmed inline).
-    Column(
+    val uploader = feedUploaderActions(media.owner, walletAddress)
+    var menuOpen by remember(media.id, media.owner, walletAddress) { mutableStateOf(false) }
+    var confirmingBlock by remember(media.id, media.owner, walletAddress) { mutableStateOf(false) }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(
-                onClick = {
-                    onToggleChrome()
-                    onClose()
-                },
-            ) {
-                Text(if (chromeVisible) "Immersive mode" else "Show controls")
-            }
-            Spacer(Modifier.width(HavenSpacing.sm))
-            OutlinedButton(onClick = { onHideItem(media) }) {
-                Text(if (effectiveKind == MediaKind.VIDEO) "Hide this video" else "Hide this item")
-            }
+        OutlinedButton(
+            modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp),
+            onClick = {
+                onToggleChrome()
+                onClose()
+            },
+        ) {
+            Text(if (chromeVisible) "Immersive mode" else "Show controls")
         }
-        val isOwn = walletAddress != null && media.owner.equals(walletAddress, ignoreCase = true)
-        if (!isOwn) {
-            var confirmingBlock by remember { mutableStateOf(false) }
-            if (confirmingBlock) {
-                Text(
-                    text = "Block ${shortAddress(media.owner)}? This hides their uploads and unfollows them. " +
-                        "You can unblock them in Settings > Feed.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = HavenSpacing.sm),
+        Box {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Feed options")
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(if (effectiveKind == MediaKind.VIDEO) "Hide this video" else "Hide this item") },
+                    onClick = {
+                        menuOpen = false
+                        onHideItem(media)
+                    },
                 )
-                Row(modifier = Modifier.padding(top = HavenSpacing.xs)) {
-                    TextButton(onClick = { onBlockOwner(media) }) { Text("Block uploader") }
-                    TextButton(onClick = { confirmingBlock = false }) { Text("Cancel") }
+                if (uploader.canBlock) {
+                    DropdownMenuItem(
+                        text = { Text("Block uploader") },
+                        onClick = {
+                            menuOpen = false
+                            confirmingBlock = true
+                        },
+                    )
                 }
-            } else {
-                TextButton(onClick = { confirmingBlock = true }) { Text("Block uploader") }
             }
         }
+    }
+    if (confirmingBlock && uploader.canBlock) {
+        AlertDialog(
+            onDismissRequest = { confirmingBlock = false },
+            title = { Text("Block ${shortAddress(media.owner)}?") },
+            text = {
+                Text("This hides their uploads and unfollows them. You can unblock them in Settings > Feed.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingBlock = false
+                    onBlockOwner(media)
+                }) {
+                    Text("Block uploader", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingBlock = false }) { Text("Cancel") }
+            },
+        )
     }
 
     when {
@@ -2092,10 +2120,11 @@ private fun FeedDetailsSheet(
                     } else {
                         media.captionLine(walletAddress)
                     },
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (walletAddress != null && !media.owner.equals(walletAddress, ignoreCase = true)) {
+                if (uploader.canFollow) {
                     Spacer(Modifier.width(HavenSpacing.sm))
                     val following = media.owner.lowercase() in followedOwners
                     TextButton(onClick = { viewModel.toggleFollow(media.owner) }) {
@@ -2107,7 +2136,11 @@ private fun FeedDetailsSheet(
             val isAudio = effectiveKind == MediaKind.AUDIO || media.kind == MediaKind.AUDIO
             if (isAudio && (content is ContentState.Ready || content is ContentState.Streaming)) {
                 Spacer(Modifier.height(HavenSpacing.md))
-                Row(modifier = Modifier.fillMaxWidth()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+                ) {
                     OutlinedButton(onClick = { viewModel.toggleAlbumShuffle() }) {
                         Text(
                             if (shuffleMode == WatchViewModel.ShuffleMode.ALBUM) {
@@ -2117,7 +2150,6 @@ private fun FeedDetailsSheet(
                             },
                         )
                     }
-                    Spacer(Modifier.width(HavenSpacing.sm))
                     OutlinedButton(onClick = { viewModel.startGlobalShuffle() }) {
                         Text(
                             if (shuffleMode == WatchViewModel.ShuffleMode.GLOBAL) {
