@@ -8,9 +8,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -348,6 +356,7 @@ private fun DeviceLoadUpPanel(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltViewModel()) {
     val tokens by viewModel.tokens.collectAsState()
@@ -361,15 +370,20 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
     val connectError by viewModel.connectError.collectAsState()
     val connecting by viewModel.connecting.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
-    var selected by remember { mutableStateOf<TradeToken?>(null) }
+    var selection by remember { mutableStateOf<TradeSelection?>(null) }
+    val selected = selection?.token
+    val unlockRequirement = selection?.requirement
+    val pickerScroll = rememberScrollState()
+    val detailScroll = rememberScrollState()
+    val focus = LocalFocusManager.current
     var manualAddress by remember { mutableStateOf("") }
     var manualChain by remember { mutableStateOf<HavenChain?>(null) }
     val scope = rememberCoroutineScope()
-    var unlockRequirement by remember { mutableStateOf<UnlockRequirement?>(null) }
-    var unlockEstimateText by remember { mutableStateOf<String?>(null) }
-    var unlockHeadline by remember { mutableStateOf<String?>(null) }
-    var suggestedBuyEth by remember { mutableStateOf<String?>(null) }
-    var unlockAlreadySatisfied by remember { mutableStateOf(false) }
+    // Late RPC results can only update the state of the request that started them.
+    var unlockEstimateText by remember(selection, walletAddress, recheckNonce) { mutableStateOf<String?>(null) }
+    var unlockHeadline by remember(selection, walletAddress, recheckNonce) { mutableStateOf<String?>(null) }
+    var suggestedBuyEth by remember(selection, walletAddress, recheckNonce) { mutableStateOf<String?>(null) }
+    var unlockAlreadySatisfied by remember(selection, walletAddress, recheckNonce) { mutableStateOf(false) }
 
     // Watch -> Trade handoff: pre-select the token and the unlock requirement.
     // The handoff keys are NOT consumed on read: a deposit sends the reader
@@ -387,6 +401,18 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
             TRADE_PRESELECT_ITEM_KEY,
         ).forEach { tradeHandle?.remove<Any?>(it) }
     }
+    val chooseToken: (TradeToken) -> Unit = { token ->
+        focus.clearFocus()
+        clearPreselect()
+        expandedStageId = null
+        selection = TradeSelection.browse(token)
+    }
+    val showPicker: () -> Unit = {
+        focus.clearFocus()
+        clearPreselect()
+        selection = null
+    }
+    BackHandler(enabled = selection?.fromPicker == true, onBack = showPicker)
     val preselectToken by remember(tradeHandle) {
         tradeHandle?.getStateFlow<String?>(TRADE_PRESELECT_TOKEN_KEY, null) ?: MutableStateFlow<String?>(null)
     }.collectAsState()
@@ -395,7 +421,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
         if (token != null && tradeHandle != null) {
             val required = tradeHandle.get<String?>(TRADE_PRESELECT_REQUIRED_KEY)
                 ?.let { runCatching { java.math.BigInteger(it) }.getOrNull() }
-            unlockRequirement = required?.let {
+            val requirement = required?.let {
                 UnlockRequirement(
                     title = tradeHandle.get<String?>(TRADE_PRESELECT_TITLE_KEY),
                     requiredUnits = it,
@@ -405,12 +431,13 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                 )
             }
             val chainName = tradeHandle.get<String?>(TRADE_PRESELECT_CHAIN_KEY)
-            selected = TradeToken(
+            val target = TradeToken(
                 address = token,
                 chain = chainName?.let { runCatching { HavenChain.valueOf(it) }.getOrNull() },
                 label = tradeHandle.get<String?>(TRADE_PRESELECT_TITLE_KEY),
                 source = "Unlock",
             )
+            selection = TradeSelection.watch(target, requirement)
             // Keys stay (see above): recreation after process death replays
             // this selection instead of stranding the half-funded unlock.
         }
@@ -418,15 +445,11 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
 
     // Price the shortfall: tokens still needed x current quote = pre-filled ETH cost.
     // recheckNonce re-runs this after the user funds a device wallet.
-    LaunchedEffect(selected?.address, selected?.chain, unlockRequirement?.requiredUnits, walletAddress, recheckNonce) {
+    LaunchedEffect(selection, walletAddress, recheckNonce) {
         val token = selected ?: return@LaunchedEffect
         val req = unlockRequirement ?: return@LaunchedEffect
         val chain = token.chain ?: return@LaunchedEffect
         val address = walletAddress ?: return@LaunchedEffect
-        unlockEstimateText = null
-        unlockHeadline = null
-        suggestedBuyEth = null
-        unlockAlreadySatisfied = false
         runCatching {
             val decimals = HavenTrade.tokenDecimals(chain, token.address)
             val symbol = HavenTrade.tokenSymbol(chain, token.address)
@@ -463,19 +486,31 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
     }
 
     val chainOptions = enabledChains.ifEmpty { HavenChain.entries.toSet() }
-    val activeChain = manualChain ?: selected?.chain ?: chainOptions.firstOrNull()
+    val activeChain = manualChain ?: chainOptions.firstOrNull()
+    LaunchedEffect(selection) {
+        if (selection != null) detailScroll.scrollTo(0)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        HavenTopBar(title = "Trade", subtitle = "Uniswap v4 · your enabled networks")
+        HavenTopBar(
+            title = "Trade",
+            subtitle = if (selected == null) "Choose a token" else "Uniswap v4",
+            onBack = if (selection?.fromPicker == true) showPicker else null,
+            actions = {
+                if (selection?.fromPicker == false) {
+                    TextButton(onClick = showPicker) { Text("Change token") }
+                }
+            },
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(if (selected == null) pickerScroll else detailScroll)
                 .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
-        ) {
+        ) content@{
             if (walletAddress == null) {
                 Text(
-                    text = "Connect a wallet to trade. Browsing tokens below needs no wallet.",
+                    text = if (selected == null) "Browse without a wallet. Connect to trade." else "Connect a wallet to trade.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -499,12 +534,82 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                 Spacer(Modifier.height(HavenSpacing.md))
             }
 
-            Text("Any token", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            if (selected != null) {
+                val token = selected
+                Text(token.label ?: "Token contract", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(HavenSpacing.xs))
+                MonoIdentifier(value = token.address, full = true)
+                unlockHeadline?.let { headline ->
+                    Spacer(Modifier.height(HavenSpacing.md))
+                    Text(
+                        text = headline,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                unlockEstimateText?.let { estimate ->
+                    Spacer(Modifier.height(HavenSpacing.md))
+                    Text(
+                        text = estimate,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Spacer(Modifier.height(HavenSpacing.lg))
+                if (isDeviceIdentity && walletAddress != null && unlockAlreadySatisfied && unlockRequirement?.itemId != null) {
+                    // Already holds enough: no deposit guide, go straight back.
+                    Button(
+                        onClick = {
+                            clearPreselect()
+                            navController.navigate("watch/${unlockRequirement.itemId}") {
+                                launchSingleTop = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
+                    ) { Text("Open it now") }
+                } else if (isDeviceIdentity && walletAddress != null) {
+                    // Intent shown (unlock tap / token selected): guide a
+                    // transfer in instead of a trade this key cannot sign.
+                    // The guide self-checks via RPC and re-prices on arrival.
+                    DeviceLoadUpPanel(
+                        address = walletAddress!!,
+                        chain = token.chain ?: TradingChains.resolve(token.chain, enabledChains),
+                        tokenAddress = token.address,
+                        requiredUnits = unlockRequirement?.requiredUnits,
+                        estimatedBaseWei = suggestedBuyEth?.let { HavenTrade.parseAmount(it, 18) },
+                        itemTitle = unlockRequirement?.title ?: token.label,
+                        showBackupReminder = !deviceBackupConfirmed,
+                        onOpenBackup = { navController.navigate("settings") },
+                        onSentIt = { viewModel.recheckBalances() },
+                    )
+                } else if (walletAddress != null) {
+                    TradePanel(
+                        wallet = viewModel.walletSession,
+                        address = walletAddress!!,
+                        tokenChain = token.chain,
+                        enabledChains = enabledChains,
+                        tokenAddress = token.address,
+                        modifier = Modifier.fillMaxWidth(),
+                        onTraded = {
+                            val backToItem = unlockRequirement?.itemId
+                            clearPreselect()
+                            if (backToItem != null) {
+                                navController.navigate("watch/$backToItem") { launchSingleTop = true }
+                            } else {
+                                scope.launch { viewModel.refreshLaunches() }
+                            }
+                        },
+                        initialBuyEth = suggestedBuyEth,
+                    )
+                }
+                Spacer(Modifier.height(HavenSpacing.xxl))
+                return@content
+            }
+
+            Text("Token address", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(HavenSpacing.xs))
             Text(
-                text = "Paste a token address, an explorer link, or a deposit code to trade it — " +
-                    "no launch or gated video needed. Tokens without a Uniswap v4 pool on the " +
-                    "selected network say so instead of failing silently.",
+                text = "Paste a contract address, explorer link or deposit code.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -533,33 +638,25 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                 )
             }
             Spacer(Modifier.height(HavenSpacing.sm))
-            Row {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm)) {
                 chainOptions.forEach { chain ->
                     FilterChip(
                         selected = chain == activeChain,
                         onClick = { manualChain = chain },
                         label = { Text(chain.label) },
                     )
-                    Spacer(Modifier.width(HavenSpacing.sm))
                 }
             }
             Spacer(Modifier.height(HavenSpacing.sm))
             OutlinedButton(
                 onClick = {
                     extractTokenAddress(manualAddress)?.let { found ->
-                        clearPreselect()
-                        unlockRequirement = null
-                        selected = TradeToken(
-                            address = found,
-                            chain = activeChain,
-                            label = null,
-                            source = "Manual",
-                        )
+                        chooseToken(TradeToken(address = found, chain = activeChain, source = "Manual"))
                     }
                 },
                 enabled = extractTokenAddress(manualAddress) != null,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Trade this token") }
+            ) { Text("Open token") }
             if (manualAddress.isNotEmpty() && extractTokenAddress(manualAddress) == null) {
                 Spacer(Modifier.height(HavenSpacing.xs))
                 Text(
@@ -584,16 +681,14 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                tokens.forEach { token ->
+                tokens.forEachIndexed { index, token ->
+                    if (index > 0) HorizontalDivider()
                     Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                clearPreselect()
-                                unlockRequirement = null
-                                selected = token
-                            }
-                            .padding(vertical = HavenSpacing.sm),
+                            .clickable(onClickLabel = "Open token") { chooseToken(token) }
+                            .padding(vertical = HavenSpacing.md),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -603,12 +698,17 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            Text(
+                                text = listOfNotNull(token.source, token.chain?.label).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             MonoIdentifier(value = token.address, head = 6, tail = 4)
                         }
-                        Text(
-                            text = listOfNotNull(token.source, token.chain?.label).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -622,7 +722,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
             )
             Spacer(Modifier.height(HavenSpacing.xs))
             Text(
-                text = "Live premiere stages. Tap one to trade its gate token right here — buying in pumps the reveal.",
+                text = "Select a premiere to see its gate token and unlock target.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -696,83 +796,6 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                 }
             }
 
-            selected?.let { token ->
-                unlockHeadline?.let { headline ->
-                    Spacer(Modifier.height(HavenSpacing.md))
-                    Text(
-                        text = headline,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                unlockEstimateText?.let { estimate ->
-                    Spacer(Modifier.height(HavenSpacing.md))
-                    Text(
-                        text = estimate,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.height(HavenSpacing.lg))
-                Text(
-                    text = token.label?.let { "Trade — $it" } ?: "Trade token",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(HavenSpacing.sm))
-                if (isDeviceIdentity && walletAddress != null && unlockAlreadySatisfied && unlockRequirement?.itemId != null) {
-                    // Already holds enough: no deposit guide, go straight back.
-                    Button(
-                        onClick = {
-                            clearPreselect()
-                            navController.navigate("watch/${unlockRequirement!!.itemId}") {
-                                launchSingleTop = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
-                    ) { Text("Open it now") }
-                } else if (isDeviceIdentity && walletAddress != null) {
-                    // Intent shown (unlock tap / token selected): guide a
-                    // transfer in instead of a trade this key cannot sign.
-                    // The guide self-checks via RPC and re-prices on arrival.
-                    DeviceLoadUpPanel(
-                        address = walletAddress!!,
-                        chain = token.chain ?: TradingChains.resolve(token.chain, enabledChains),
-                        tokenAddress = token.address,
-                        requiredUnits = unlockRequirement?.requiredUnits,
-                        estimatedBaseWei = suggestedBuyEth?.let { HavenTrade.parseAmount(it, 18) },
-                        itemTitle = unlockRequirement?.title ?: token.label,
-                        showBackupReminder = !deviceBackupConfirmed,
-                        onOpenBackup = { navController.navigate("settings") },
-                        onSentIt = { viewModel.recheckBalances() },
-                    )
-                } else if (walletAddress != null) {
-                    TradePanel(
-                        wallet = viewModel.walletSession,
-                        address = walletAddress!!,
-                        tokenChain = token.chain,
-                        enabledChains = enabledChains,
-                        tokenAddress = token.address,
-                        modifier = Modifier.fillMaxWidth(),
-                        onTraded = {
-                            val backToItem = unlockRequirement?.itemId
-                            clearPreselect()
-                            if (backToItem != null) {
-                                navController.navigate("watch/$backToItem") { launchSingleTop = true }
-                            } else {
-                                scope.launch { viewModel.refreshLaunches() }
-                            }
-                        },
-                        initialBuyEth = suggestedBuyEth,
-                    )
-                } else {
-                    Text(
-                        text = "Connect a wallet above to buy or sell this token.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             Spacer(Modifier.height(HavenSpacing.xxl))
         }
     }
