@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -36,7 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -112,63 +116,85 @@ fun IdentityRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var renaming by remember { mutableStateOf(false) }
-    var confirmingRemove by remember { mutableStateOf(false) }
+    var menuOpen by remember(identity.id) { mutableStateOf(false) }
+    var renaming by remember(identity.id) { mutableStateOf(false) }
+    var confirmingRemove by remember(identity.id) { mutableStateOf(false) }
+    val details = identityDetails(
+        identity.displayLabel, WalletIdentity.shortAddress(identity.address), isActive, isLive,
+    )
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(enabled = !isActive, onClick = onSwitch)
-            // Name the row tap itself (children stay their own stops: the
-            // edit/delete buttons must not merge into the switch action).
-            .semantics {
-                contentDescription = if (isActive) {
-                    "${identity.displayLabel}, active identity"
-                } else {
-                    "Switch to ${identity.displayLabel}"
-                }
-            }
-            .padding(vertical = HavenSpacing.sm),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IdentityAvatar(identity)
-        Spacer(Modifier.width(HavenSpacing.md))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = identity.displayLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = WalletIdentity.shortAddress(identity.address) + when {
-                    isActive && isLive -> " · Active · Connected"
-                    isActive -> " · Active · Reconnect to sign"
-                    else -> ""
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .semantics(mergeDescendants = true) { selected = isActive }
+                .then(
+                    if (isActive) Modifier else Modifier.clickable(
+                        onClickLabel = "Switch identity",
+                        onClick = onSwitch,
+                    ),
+                )
+                .padding(vertical = HavenSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IdentityAvatar(identity, size = 40)
+            Spacer(Modifier.width(HavenSpacing.md))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = identity.displayLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                details.address?.let { address ->
+                    Text(
+                        text = address,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                details.status?.let { status ->
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
-        if (isActive) {
-            Icon(Icons.Default.Check, contentDescription = "Active identity", tint = MaterialTheme.colorScheme.primary)
-        }
-        IconButton(onClick = { renaming = true }) {
-            Icon(Icons.Default.Edit, contentDescription = "Rename ${identity.displayLabel}")
-        }
-        IconButton(onClick = { confirmingRemove = true }) {
-            Icon(
-                Icons.Default.Delete,
-                contentDescription = "Remove ${identity.displayLabel}",
-                tint = MaterialTheme.colorScheme.error,
-            )
+        Box {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Options for ${identity.displayLabel}")
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Rename") },
+                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                    onClick = {
+                        menuOpen = false
+                        renaming = true
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Remove", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    },
+                    onClick = {
+                        menuOpen = false
+                        confirmingRemove = true
+                    },
+                )
+            }
         }
     }
 
     if (renaming) {
-        var draft by remember { mutableStateOf(identity.label) }
+        var draft by remember(identity.id) { mutableStateOf(identity.label) }
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Rename identity") },
@@ -214,7 +240,11 @@ fun IdentitySwitcherSheet(
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md)) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
+        ) {
             Text("Identities", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(HavenSpacing.xs))
             Text(
