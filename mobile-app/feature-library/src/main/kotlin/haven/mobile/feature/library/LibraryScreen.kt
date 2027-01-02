@@ -546,6 +546,8 @@ fun LibraryScreen(
 
                             else -> FeedPager(
                                 items = state.items,
+                                hiddenIds = if (state.showHidden) emptySet() else state.hiddenIds,
+                                blockedOwners = state.blockedOwners,
                                 // The pager's snapshot refreshes when the filter signature
                                 // changes (or a refresh grows the catalogue); a seen item
                                 // leaving the filtered list mid-swipe must not move the page.

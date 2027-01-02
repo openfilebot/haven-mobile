@@ -10,6 +10,7 @@ import haven.mobile.core.cache.MIN_SPOOL_BUDGET_BYTES
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.DEFAULT_SHOUTBOX_ROOM_URL
 import haven.mobile.core.cache.mirror.SettingsRepository
+import haven.mobile.core.cache.mirror.BlockedOwnersStore
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.MediaKind
 import cloud.filecoin.foc.cache.FocChain
@@ -79,7 +80,14 @@ class SettingsViewModel @Inject constructor(
     private val unlockedStore: UnlockedStore,
     private val securityCleanup: SecurityCleanup,
     private val walletSession: WalletSession,
+    private val blockedOwnersStore: BlockedOwnersStore,
 ) : ViewModel() {
+
+    fun blockedUploaders(wallet: String) = blockedOwnersStore.forWallet(wallet)
+
+    suspend fun changeBlock(wallet: String, owner: String, blocked: Boolean) {
+        blockedOwnersStore.setBlocked(owner, blocked, expectedWallet = wallet)
+    }
 
     /** True when the active identity is this device's own key (haven-wear style). */
     val isDeviceIdentity: StateFlow<Boolean> = walletSession.activeIdentity

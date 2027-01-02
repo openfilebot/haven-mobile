@@ -103,6 +103,7 @@ sealed interface LibraryUiState {
         val showHidden: Boolean,
         /** Ids hidden via the long-press menu — drives Hide vs Unhide per row. */
         val hiddenIds: Set<String>,
+        val blockedOwners: Set<String> = emptySet(),
         /** Hide-seen switch is on (Settings): opened-and-unhearted rows leave the feed. */
         val hideSeen: Boolean = false,
     ) : LibraryUiState
@@ -349,7 +350,8 @@ class LibraryViewModel @Inject constructor(
             // unhearted row is out of the denominator just like a locked one under
             // holdings-only, so no chip promises items the list then hides.
             val counted: List<MediaItem> = items.filter {
-                it.kind in allowedKinds && (!onlyHeld || !it.feedLocked) &&
+                it.owner.trim().lowercase() !in f.blockedOwners &&
+                    it.kind in allowedKinds && (!onlyHeld || !it.feedLocked) &&
                     (!f.hideSeen || it.isFavourite || it.id !in f.seenIds)
             }
             when {
@@ -379,6 +381,7 @@ class LibraryViewModel @Inject constructor(
                     hiddenCount = counted.count { it.id in f.hiddenIds },
                     showHidden = f.showHidden,
                     hiddenIds = f.hiddenIds,
+                    blockedOwners = f.blockedOwners,
                     hideSeen = f.hideSeen,
                 )
             }
@@ -743,7 +746,7 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
         .filter { !filters.followingOnly || it.owner.lowercase() in filters.followedOwners }
         // Blocked publishers (details-sheet Block uploader): all of their items
         // leave the feed, whatever any other filter says.
-        .filter { it.owner.lowercase() !in filters.blockedOwners }
+        .filter { it.owner.trim().lowercase() !in filters.blockedOwners }
         // Hide-seen (Settings): opened and not hearted leaves the feed. A heart keeps
         // the row — hearting is the reader saying "keep this in front of me".
         .filter { !filters.hideSeen || it.isFavourite || it.id !in filters.seenIds }

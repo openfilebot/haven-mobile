@@ -44,6 +44,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import java.io.IOException
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -73,6 +77,72 @@ import haven.mobile.feature.identity.IdentityViewModel
 
 /** Which destructive confirmation is open, if any. Hoisted so scrolling cannot lose it. */
 private enum class PendingAction { NONE, CLEAR_CACHE, DISCONNECT, KEEP_UNLOCKED_OFF }
+
+@Composable
+private fun BlockedUploaders(
+    initial: Set<String>,
+    blocked: Set<String>,
+    onChange: suspend (String, Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (pending == null) onClose() },
+        confirmButton = {
+            TextButton(enabled = pending == null, onClick = onClose) { Text("Done") }
+        },
+        title = { Text("Blocked uploaders") },
+        text = {
+            LazyColumn {
+                item {
+                    Text(
+                        "Blocks apply only to this wallet on this device. Unblocking won't follow the uploader again.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+                // Keep rows in place until Done. An accidental unblock is one tap to reverse.
+                items(initial.sorted(), key = { it }) { owner ->
+                    val isBlocked = owner in blocked
+                    HorizontalDivider()
+                    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                        Text(owner, style = MaterialTheme.typography.bodySmall)
+                        if (failed == owner) {
+                            Text("Couldn't save. Try again.", color = MaterialTheme.colorScheme.error)
+                        }
+                        TextButton(
+                            modifier = Modifier.align(Alignment.End),
+                            enabled = pending == null,
+                            onClick = {
+                                pending = owner
+                                failed = null
+                                scope.launch {
+                                    try {
+                                        onChange(owner, !isBlocked)
+                                    } catch (_: IOException) {
+                                        failed = owner
+                                    } finally {
+                                        pending = null
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(
+                                when {
+                                    pending == owner -> "Saving…"
+                                    isBlocked -> "Unblock"
+                                    else -> "Block again"
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
 
 /** Display label for a media-kind switch in the Feed section. */
 private fun MediaKind.feedKindLabel(): String = when (this) {
@@ -222,6 +292,21 @@ fun SettingsScreen(
     identityViewModel: IdentityViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
+    val blockWallet = state.walletAddress?.takeIf { it.isNotBlank() }
+    var reviewing by remember(blockWallet) { mutableStateOf<Set<String>?>(null) }
+    val blocked = if (blockWallet == null) emptySet() else key(blockWallet) {
+        val owners by remember(blockWallet) { viewModel.blockedUploaders(blockWallet) }
+            .collectAsState(initial = emptySet())
+        reviewing?.let { initial ->
+            BlockedUploaders(
+                initial = initial,
+                blocked = owners,
+                onChange = { owner, value -> viewModel.changeBlock(blockWallet, owner, value) },
+                onClose = { reviewing = null },
+            )
+        }
+        owners
+    }
     val identityState by identityViewModel.uiState.collectAsState()
     val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
     val deviceBackupConfirmed by viewModel.deviceBackupConfirmed.collectAsState()
@@ -672,6 +757,11 @@ fun SettingsScreen(
             item {
                 if (!settingsSectionMatches(settingsQuery, "feed")) return@item
                 SectionHeader(label = "Feed")
+                if (blocked.isNotEmpty()) {
+                    OutlinedButton(onClick = { reviewing = blocked }) {
+                        Text("Blocked uploaders (${blocked.size})")
+                    }
+                }
                 Spacer(Modifier.height(HavenSpacing.sm))
                 SettingSwitchRow(
                     title = "Show only what I hold",
@@ -994,7 +1084,10 @@ internal val SETTINGS_SECTION_KEYWORDS: Map<String, List<String>> = mapOf(
         "clear", "size", "days", "room",
     ),
     "membership" to listOf("chain", "network", "member", "foc", "filecoin", "access"),
-    "feed" to listOf("feed", "media", "kind", "types", "seen", "hold", "hide", "heart", "follow"),
+    "feed" to listOf(
+        "feed", "media", "kind", "types", "seen", "hold", "hide", "heart", "follow",
+        "blocked uploaders", "unblock", "publisher", "mute",
+    ),
     "shoutbox" to listOf("shoutbox", "room", "xmtp", "chat", "agent"),
     "security" to listOf("security", "wipe", "disconnect", "keys", "clear on disconnect"),
     "diagnostics" to listOf("diagnostic", "log", "error", "event", "share", "recorded"),

@@ -44,11 +44,15 @@ class BlockedOwnersStore @Inject constructor(
             if (lower == null) {
                 flowOf(emptySet())
             } else {
-                context.blockedOwnersDataStore.data.map { prefs ->
-                    prefs[scopedKey(lower)] ?: emptySet()
-                }
+                forWallet(lower)
             }
         }
+
+    /** Bind the settings list to the identity displayed, including during a switch. */
+    fun forWallet(address: String): Flow<Set<String>> {
+        val key = scopedKey(address.trim().lowercase())
+        return context.blockedOwnersDataStore.data.map { it[key] ?: emptySet() }
+    }
 
     /** Drops [walletAddress]'s blocks (disconnect / identity removal). */
     suspend fun clearFor(walletAddress: String) {
@@ -57,8 +61,9 @@ class BlockedOwnersStore @Inject constructor(
     }
 
     /** Block or unblock [owner] for the connected wallet. No wallet, no write. */
-    suspend fun setBlocked(owner: String, blocked: Boolean) {
+    suspend fun setBlocked(owner: String, blocked: Boolean, expectedWallet: String? = null) {
         val lower = walletLower() ?: return
+        if (expectedWallet != null && !lower.equals(expectedWallet.trim(), ignoreCase = true)) return
         val target = owner.trim().lowercase().takeIf { it.isNotBlank() } ?: return
         val key = scopedKey(lower)
         context.blockedOwnersDataStore.edit { prefs ->

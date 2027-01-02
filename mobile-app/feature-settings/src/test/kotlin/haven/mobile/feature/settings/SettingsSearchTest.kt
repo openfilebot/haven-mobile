@@ -23,6 +23,9 @@ class SettingsSearchTest {
         assertTrue(settingsSectionMatches("disconnect", "wallet"))
         assertTrue(settingsSectionMatches("room url", "shoutbox"))
         assertTrue(settingsSectionMatches("seen", "feed"))
+        assertTrue(settingsSectionMatches("unblock", "feed"))
+        assertTrue(settingsSectionMatches("blocked uploaders", "feed"))
+        assertTrue(settingsSectionMatches("publisher", "feed"))
         assertTrue(settingsSectionMatches("diagnostic", "diagnostics"))
         assertTrue(settingsSectionMatches("debug", "developer"))
     }

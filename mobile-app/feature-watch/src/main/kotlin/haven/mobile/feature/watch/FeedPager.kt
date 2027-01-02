@@ -189,6 +189,8 @@ fun FeedPager(
     // the item id, blocking persists the uploader and drops their items.
     onHideItem: (MediaItem) -> Unit = {},
     onBlockOwner: (MediaItem) -> Unit = {},
+    hiddenIds: Set<String> = emptySet(),
+    blockedOwners: Set<String> = emptySet(),
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val watchState by viewModel.uiState.collectAsState()
@@ -235,11 +237,16 @@ fun FeedPager(
 
     var feedItems by remember { mutableStateOf(items) }
     var lastSnapshotKey by remember { mutableStateOf(snapshotKey) }
+    var lastHidden by remember { mutableStateOf(hiddenIds) }
+    var lastBlocked by remember { mutableStateOf(blockedOwners) }
     val pagerState = rememberPagerState(pageCount = { feedItems.size })
     val pagerScope = rememberCoroutineScope()
 
-    LaunchedEffect(items, snapshotKey) {
+    LaunchedEffect(items, snapshotKey, hiddenIds, blockedOwners) {
         val keyChanged = snapshotKey != lastSnapshotKey
+        // Unlike automatic seen filtering, an explicit hide/block must evict even
+        // a page already missing from the live list. No catalogue refresh needed.
+        val moderationChanged = hiddenIds != lastHidden || blockedOwners != lastBlocked
         val grew = items.size > feedItems.size
         // Same ids, different lock/heart facts (a token sold mid-feed, a heart
         // toggled from the rail): refresh the snapshot in place. Id-set changes
@@ -250,11 +257,18 @@ fun FeedPager(
         val accessChanged = sameIds && items.zip(feedItems).any { (live, snap) ->
             live.feedLocked != snap.feedLocked || live.isFavourite != snap.isFavourite
         }
-        if (keyChanged || grew || accessChanged || feedItems.isEmpty()) {
-            val keepId = feedItems.getOrNull(pagerState.settledPage)?.id
+        if (keyChanged || moderationChanged || grew || accessChanged || feedItems.isEmpty()) {
+            val page = pagerState.settledPage
+            val index = if (moderationChanged && !keyChanged) {
+                pageAfterModeration(feedItems.map { it.id }, items.map { it.id }, page)
+            } else {
+                val keepId = feedItems.getOrNull(page)?.id
+                items.indexOfFirst { it.id == keepId }
+            }
             feedItems = items
             lastSnapshotKey = snapshotKey
-            val index = items.indexOfFirst { it.id == keepId }
+            lastHidden = hiddenIds
+            lastBlocked = blockedOwners
             if (index >= 0 && index != pagerState.settledPage) pagerState.scrollToPage(index)
         }
     }
@@ -1998,7 +2012,8 @@ private fun FeedDetailsSheet(
             var confirmingBlock by remember { mutableStateOf(false) }
             if (confirmingBlock) {
                 Text(
-                    text = "Block ${shortAddress(media.owner)}? You won't see their content anymore.",
+                    text = "Block ${shortAddress(media.owner)}? This hides their uploads and unfollows them. " +
+                        "You can unblock them in Settings > Feed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = HavenSpacing.sm),
