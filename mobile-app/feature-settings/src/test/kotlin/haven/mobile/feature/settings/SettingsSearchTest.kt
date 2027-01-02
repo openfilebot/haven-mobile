@@ -5,6 +5,21 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class SettingsSearchTest {
+    @Test fun everySearchResultHasOneDestination() {
+        org.junit.jupiter.api.Assertions.assertEquals(SETTINGS_SECTION_KEYWORDS.keys.toList(), SettingsPage.entries.map { it.id })
+        val matches = matchingSettingsSections("disconnect", false, false)
+        org.junit.jupiter.api.Assertions.assertEquals(SettingsPage.Security, settingsDestination("security", matches))
+        org.junit.jupiter.api.Assertions.assertEquals(SettingsPage.Wallet, settingsDestination("wallet", matches))
+        org.junit.jupiter.api.Assertions.assertNull(settingsDestination(null, matches))
+    }
+
+    @Test fun restoredSectionCannotBypassAvailability() {
+        val pages = matchingSettingsSections("", false, false)
+        org.junit.jupiter.api.Assertions.assertNull(settingsDestination("developer", pages))
+        org.junit.jupiter.api.Assertions.assertNull(settingsDestination("obsolete", pages))
+        org.junit.jupiter.api.Assertions.assertNull(settingsDestination("storage", emptyList()))
+    }
+
     @Test fun hiddenControlsDoNotCreatePhantomResults() {
         assertTrue(matchingSettingsSections("debug", false, false).isEmpty())
         assertTrue(matchingSettingsSections("debug", true, false) == listOf("developer"))

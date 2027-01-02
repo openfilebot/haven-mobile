@@ -1,6 +1,19 @@
 package haven.mobile.feature.settings
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.ui.platform.LocalFocusManager
 import haven.mobile.core.cache.AUTOMATIC_QUOTA
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,7 +79,6 @@ import haven.mobile.core.design.component.EmptyState
 import haven.mobile.core.design.component.HavenSearchField
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.MonoIdentifier
-import haven.mobile.core.design.component.SectionHeader
 import haven.mobile.core.design.component.SettingSliderRow
 import haven.mobile.core.design.component.SettingSwitchRow
 import haven.mobile.core.design.component.formatBytes
@@ -74,6 +86,49 @@ import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.feature.identity.IdentityRow
 import haven.mobile.feature.identity.IdentityViewModel
+
+@Composable
+private fun SettingsIndexRow(page: SettingsPage, summary: String?, onOpen: () -> Unit) {
+    val icon = when (page) {
+        SettingsPage.Identities -> Icons.Default.Group
+        SettingsPage.Wallet -> Icons.Default.AccountBalanceWallet
+        SettingsPage.Storage -> Icons.Default.Storage
+        SettingsPage.Membership -> Icons.Default.Public
+        SettingsPage.Feed -> Icons.Default.Tune
+        SettingsPage.Shoutbox -> Icons.Default.ChatBubbleOutline
+        SettingsPage.Security -> Icons.Default.Lock
+        SettingsPage.Diagnostics -> Icons.Default.Info
+        SettingsPage.Developer -> Icons.Default.BugReport
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
+            .heightIn(min = 56.dp).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f)) {
+            Text(page.title, style = MaterialTheme.typography.bodyLarge)
+            if (summary != null) {
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 40.dp),
+        thickness = HavenSpacing.hairline,
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
+}
 
 /** Which destructive confirmation is open, if any. Hoisted so scrolling cannot lose it. */
 private enum class PendingAction { NONE, CLEAR_CACHE, DISCONNECT, KEEP_UNLOCKED_OFF }
@@ -317,7 +372,19 @@ fun SettingsScreen(
     val visibleSections = remember(settingsQuery, showDeveloper, isDeviceIdentity) {
         matchingSettingsSections(settingsQuery, showDeveloper, isDeviceIdentity)
     }
+    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val section = settingsDestination(selectedKey, visibleSections)
+    val focus = LocalFocusManager.current
     val settingsListState = rememberLazyListState()
+    val detailState = key(section) { rememberLazyListState() }
+    val goBack: () -> Unit = {
+        when {
+            section != null -> selectedKey = null
+            settingsQuery.isNotEmpty() -> settingsQuery = ""
+            else -> onNavigateBack()
+        }
+    }
+    BackHandler(enabled = section != null || settingsQuery.isNotEmpty(), onBack = goBack)
     // Typing a query filters sections above/below the viewport: keep the search
     // field (item 0) in view so results appear under the reader's fingers
     // instead of somewhere off-screen.
@@ -425,8 +492,8 @@ fun SettingsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         HavenTopBar(
-            title = "Profile",
-            onBack = onNavigateBack,
+            title = section?.title ?: "Profile",
+            onBack = goBack,
         )
 
         if (state.isWorking) {
@@ -444,7 +511,7 @@ fun SettingsScreen(
         }
 
         LazyColumn(
-            state = settingsListState,
+            state = if (section == null) settingsListState else detailState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = HavenSpacing.gutter,
@@ -452,9 +519,9 @@ fun SettingsScreen(
                 top = HavenSpacing.md,
                 bottom = HavenSpacing.xxl,
             ),
-            verticalArrangement = Arrangement.spacedBy(HavenSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(if (section == null) 0.dp else HavenSpacing.md),
         ) {
-            item(key = "search") {
+            if (section == null) item(key = "search") {
                 HavenSearchField(
                     value = settingsQuery,
                     onValueChange = { settingsQuery = it },
@@ -471,7 +538,24 @@ fun SettingsScreen(
                 }
             }
 
-            if (visibleSections.isEmpty()) {
+            if (section == null) {
+                items(visibleSections, key = { "index:$it" }) { id ->
+                    val destination = SettingsPage.entries.first { it.id == id }
+                    val summary = when (destination) {
+                        SettingsPage.Identities -> identityState.active?.displayLabel
+                        SettingsPage.Storage -> state.usage?.let { formatBytes(it.usedBytes) + " used" }
+                        SettingsPage.Feed -> blocked.takeIf { it.isNotEmpty() }?.let { "${it.size} blocked" }
+                        SettingsPage.Security -> if (isDeviceIdentity && !deviceBackupConfirmed) "Backup needed" else null
+                        else -> null
+                    }
+                    SettingsIndexRow(destination, summary) {
+                        focus.clearFocus()
+                        selectedKey = id
+                    }
+                }
+            }
+
+            if (section == null && visibleSections.isEmpty()) {
                 item {
                     EmptyState(
                         icon = Icons.Default.SearchOff,
@@ -483,9 +567,7 @@ fun SettingsScreen(
                 }
             }
 
-            if ("identities" in visibleSections) item(key = "identities") {
-                SectionHeader(label = "Identities")
-                Spacer(Modifier.height(HavenSpacing.md))
+            if (section == SettingsPage.Identities) item(key = "identities") {
                 if (identityState.identities.isEmpty()) {
                     Text(
                         text = "No wallet connected yet. Connect one to create your first identity.",
@@ -556,9 +638,7 @@ fun SettingsScreen(
                 }
             }
 
-            if ("wallet" in visibleSections) item(key = "wallet") {
-                SectionHeader(label = "Wallet")
-                Spacer(Modifier.height(HavenSpacing.md))
+            if (section == SettingsPage.Wallet) item(key = "wallet") {
                 val address = state.walletAddress
                 if (address == null) {
                     Text(
@@ -587,9 +667,7 @@ fun SettingsScreen(
                 }
             }
 
-            if ("storage" in visibleSections) item(key = "storage") {
-                SectionHeader(label = "Storage")
-                Spacer(Modifier.height(HavenSpacing.md))
+            if (section == SettingsPage.Storage) item(key = "storage") {
 
                 val usage = state.usage
                 if (usage != null) {
@@ -707,9 +785,7 @@ fun SettingsScreen(
             // Songbook's combined access panel: which chains membership is checked on, what
             // that costs, and the Filecoin network uploads are fetched from — one section,
             // because both are "where does this device ask about what you hold".
-            if ("membership" in visibleSections) item(key = "membership") {
-                SectionHeader(label = "Membership and networks")
-                Spacer(Modifier.height(HavenSpacing.md))
+            if (section == SettingsPage.Membership) item(key = "membership") {
                 SettingMultiChoiceChips(
                     title = "Check membership on",
                     description = "A gate's rule names a chain. Each chain here is one more place this " +
@@ -763,8 +839,7 @@ fun SettingsScreen(
                 )
             }
 
-            if ("feed" in visibleSections) item(key = "feed") {
-                SectionHeader(label = "Feed")
+            if (section == SettingsPage.Feed) item(key = "feed") {
                 if (blocked.isNotEmpty()) {
                     OutlinedButton(onClick = { reviewing = blocked }) {
                         Text("Blocked uploaders (${blocked.size})")
@@ -810,9 +885,7 @@ fun SettingsScreen(
                 }
             }
 
-            if ("shoutbox" in visibleSections) item(key = "shoutbox") {
-                SectionHeader(label = "Shoutbox room")
-                Spacer(Modifier.height(HavenSpacing.sm))
+            if (section == SettingsPage.Shoutbox) item(key = "shoutbox") {
                 Text(
                     text = "The XMTP room the community chat joins. The default is the public " +
                         "room; point this at another room URL to meet elsewhere. Asking for " +
@@ -855,9 +928,7 @@ fun SettingsScreen(
                 }
             }
 
-            if ("security" in visibleSections) item(key = "security") {
-                SectionHeader(label = "Security")
-                Spacer(Modifier.height(HavenSpacing.sm))
+            if (section == SettingsPage.Security) item(key = "security") {
                 SettingSwitchRow(
                     title = "Wipe on disconnect",
                     supporting = "Remove this wallet's cached content and metadata when disconnecting.",
@@ -924,8 +995,8 @@ fun SettingsScreen(
                 }
             }
 
-            if ("diagnostics" in visibleSections) item(key = "diagnostics") {
-                SectionHeader(label = "Diagnostics") {
+            if (section == SettingsPage.Diagnostics) item(key = "diagnostics") {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (state.recentEvents.isNotEmpty()) {
                         // Share the whole session log (the list below is capped
                         // for display) instead of making the reader transcribe
@@ -961,7 +1032,7 @@ fun SettingsScreen(
                 )
             }
 
-            if ("diagnostics" in visibleSections) {
+            if (section == SettingsPage.Diagnostics) {
                 items(items = state.recentEvents.take(MAX_VISIBLE_EVENTS)) { entry ->
                     Text(
                         text = entry,
@@ -972,10 +1043,8 @@ fun SettingsScreen(
                 }
             }
 
-            if ("developer" in visibleSections && onOpenDebug != null) {
+            if (section == SettingsPage.Developer && onOpenDebug != null) {
                 item(key = "developer") {
-                    SectionHeader(label = "Developer")
-                    Spacer(Modifier.height(HavenSpacing.md))
                     androidx.compose.material3.OutlinedButton(
                         onClick = onOpenDebug,
                         modifier = Modifier.fillMaxWidth(),
@@ -991,7 +1060,8 @@ fun SettingsScreen(
                 }
             }
 
-            if (settingsQuery.isBlank()) item(key = "about") {
+            if (section == null && settingsQuery.isBlank()) item(key = "about") {
+                Spacer(Modifier.height(HavenSpacing.md))
                 HorizontalDivider(
                     thickness = HavenSpacing.hairline,
                     color = MaterialTheme.colorScheme.outlineVariant,
