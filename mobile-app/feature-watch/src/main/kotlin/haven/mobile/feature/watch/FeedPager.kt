@@ -25,6 +25,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import haven.mobile.core.design.MediaControlScrim
+import haven.mobile.core.design.MediaControlAccent
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -1075,61 +1081,56 @@ private fun FeedRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(HavenSpacing.md),
     ) {
-        RailItem(label = "Save") {
-            FavouriteButton(isFavourite = item.isFavourite, onToggle = onToggleFavourite)
+        FavouriteButton(isFavourite = item.isFavourite, onToggle = onToggleFavourite)
+        ShareButton(onClick = onShare)
+        RailIconButton("Details", onDetails) {
+            Icon(Icons.Default.Info, null, Modifier.size(22.dp), tint = Color.White)
         }
-        RailItem(label = "Share") {
-            ShareButton(onClick = onShare)
-        }
-        RailItem(label = "Details") {
-            RailIconButton(contentDescription = "Details", onClick = onDetails) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
-        // Library-scope, but the rail is where "things I can do from here"
-        // lives while chrome is up; tinted when filters are active/open so
-        // the state is glanceable without a persistent top bar.
-        RailItem(label = "Filters") {
-            RailIconButton(contentDescription = "Toggle search and filters", onClick = onToggleFilters) {
-                Icon(
-                    imageVector = Icons.Default.FilterList,
-                    contentDescription = null,
-                    tint = if (filtersHighlighted) MaterialTheme.colorScheme.primary else Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+        RailIconButton(
+            if (filtersHighlighted) "Toggle search and filters, highlighted" else "Toggle search and filters",
+            onToggleFilters,
+        ) {
+            Icon(
+                Icons.Default.FilterList, null, Modifier.size(22.dp),
+                tint = if (filtersHighlighted) MediaControlAccent else Color.White,
+            )
         }
         if (onOpenShelf != null) {
-            RailItem(label = "Browse") {
-                RailIconButton(contentDescription = "Browse archive shelf", onClick = onOpenShelf) {
-                    Icon(
-                        imageVector = Icons.Default.GridView,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+            RailIconButton("Browse archive shelf", onOpenShelf) {
+                Icon(Icons.Default.GridView, null, Modifier.size(22.dp), tint = Color.White)
             }
         }
     }
 }
 
 @Composable
-private fun RailItem(label: String, content: @Composable () -> Unit) {
-    // Icons only. Every rail button already carries its label as a
-    // contentDescription for TalkBack; spelling Save/Share/Details/
-    // Filters/Browse under each icon floated five extra words over
-    // whatever is playing.
-    Box(
-        modifier = Modifier.semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
+private fun PlaybackPill(
+    icon: ImageVector,
+    description: String,
+    value: String? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MediaControlScrim)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+            .sizeIn(minWidth = HavenSpacing.touchTarget, minHeight = HavenSpacing.touchTarget)
+            .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        content()
+        Icon(icon, null, Modifier.size(22.dp), tint = if (value == null) Color.White else MediaControlAccent)
+        if (value != null) {
+            Spacer(Modifier.width(HavenSpacing.xs))
+            Text(
+                value,
+                modifier = Modifier.clearAndSetSemantics { },
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+            )
+        }
     }
 }
 
@@ -1142,8 +1143,8 @@ private fun RailIconButton(
     IconButton(
         onClick = onClick,
         modifier = Modifier
-            .size(48.dp)
-            .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large)
+            .size(HavenSpacing.touchTarget)
+            .background(MediaControlScrim, CircleShape)
             .semantics { this.contentDescription = contentDescription },
     ) {
         icon()
@@ -1210,7 +1211,7 @@ private fun FeedVideoStage(
     LaunchedEffect(controller, muted) {
         controller?.setVolume(if (muted) 0f else 1f)
     }
-    var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    var scrubFraction by remember(controller) { mutableStateOf<Float?>(null) }
     // Transient "+1:00"/"−0:30" confirmation after a double-tap seek (below).
     var seekHint by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(seekHint) {
@@ -1295,7 +1296,7 @@ private fun FeedVideoStage(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    .background(MediaControlScrim, CircleShape)
                     .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
             ) {
                 Text(
@@ -1315,7 +1316,7 @@ private fun FeedVideoStage(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = HavenSpacing.md)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                    .background(MediaControlScrim, CircleShape)
                     .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1344,100 +1345,36 @@ private fun FeedVideoStage(
         }
 
         if (player != null && chromeVisible) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(HavenSpacing.md)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                    .clickable {
-                        onMutedChange(!muted)
-                        onShowChrome()
-                    }
-                    .semantics { this.contentDescription = if (muted) "Unmute" else "Mute" }
-                    .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            // Speed pill under the sound pill: tap cycles playback speed.
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = HavenSpacing.md, top = 68.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                    .clickable {
-                        onCyclePlaybackSpeed()
-                        onShowChrome()
-                    }
-                    .semantics {
-                        this.contentDescription =
-                            "Playback speed ${formatPlaybackSpeed(playbackSpeed)}"
-                    }
-                    .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Speed,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-                if (playbackSpeed != 1f) {
-                    Spacer(Modifier.width(HavenSpacing.xs))
-                    Text(
-                        text = formatPlaybackSpeed(playbackSpeed),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                    )
-                }
-            }
-            // Sleep pill under the speed pill (same session deadline as audio:
-            // expiry pauses the service player whatever kind is playing).
-            val sleepRemaining = sleepDeadlineMs?.let {
+            val remaining = sleepDeadlineMs?.let {
                 sleepRemainingMinutes(it, System.currentTimeMillis())
             }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = HavenSpacing.md, top = 116.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                    .clickable {
-                        onSleepTimerMinutes(
-                            nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
-                        )
-                        onShowChrome()
-                    }
-                    .semantics {
-                        this.contentDescription = if (sleepRemaining == null) {
-                            "Sleep timer off"
-                        } else {
-                            "Sleep timer ${sleepRemaining} minutes left"
-                        }
-                    }
-                    .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
+            // Measured spacing keeps scaled text from colliding with the next control.
+            Column(
+                modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(HavenSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
             ) {
-                Icon(
-                    imageVector = Icons.Default.Bedtime,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-                if (sleepRemaining != null) {
-                    Spacer(Modifier.width(HavenSpacing.xs))
-                    Text(
-                        text = "${sleepRemaining}m",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                    )
+                PlaybackPill(
+                    if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                    if (muted) "Unmute" else "Mute",
+                ) {
+                    onMutedChange(!muted)
+                    onShowChrome()
+                }
+                PlaybackPill(
+                    Icons.Default.Speed,
+                    "Playback speed ${formatPlaybackSpeed(playbackSpeed)}",
+                    if (playbackSpeed == 1f) null else formatPlaybackSpeed(playbackSpeed),
+                ) {
+                    onCyclePlaybackSpeed()
+                    onShowChrome()
+                }
+                PlaybackPill(
+                    Icons.Default.Bedtime,
+                    if (remaining == null) "Sleep timer off" else "Sleep timer $remaining minutes left",
+                    remaining?.let { "${it}m" },
+                ) {
+                    onSleepTimerMinutes(nextSleepMinutes(remaining?.let(::sleepPresetForRemaining) ?: 0))
+                    onShowChrome()
                 }
             }
         }
@@ -1448,7 +1385,7 @@ private fun FeedVideoStage(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(64.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                    .background(MediaControlScrim, CircleShape),
             ) {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
@@ -1468,39 +1405,48 @@ private fun FeedVideoStage(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(bottom = bottomClearance, start = HavenSpacing.gutter, end = HavenSpacing.gutter),
+                    .padding(
+                        bottom = bottomClearance,
+                        start = HavenSpacing.gutter,
+                        // Leave the rail's bottom button and its tap area clear.
+                        end = HavenSpacing.gutter + (if (chromeVisible) HavenSpacing.touchTarget else 0.dp),
+                    )
+                    .background(MediaControlScrim, MaterialTheme.shapes.large)
+                    .padding(horizontal = HavenSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = formatPlaybackTime(progress.positionMs),
+                    text = formatPlaybackTime(feedSeekTarget(scrubFraction, progress.durationMs) ?: progress.positionMs),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
                 )
                 val fraction = progressFraction(progress.positionMs, progress.durationMs)
                 Slider(
                     value = scrubFraction ?: fraction,
+                    enabled = progress.durationMs > 0L,
                     // Touching the bar surfaces the rest of the chrome too (the bar can
                     // be visible while paused with chrome hidden).
                     onValueChange = { scrubFraction = it; onShowChrome() },
                     onValueChangeFinished = {
-                        scrubFraction?.let { f ->
-                            player.seekTo((f * progress.durationMs).toLong())
+                        feedSeekTarget(scrubFraction, progress.durationMs)?.let { target ->
+                            player.seekTo(target)
                         }
                         scrubFraction = null
                     },
                     colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        thumbColor = MediaControlAccent,
+                        activeTrackColor = MediaControlAccent,
                         inactiveTrackColor = Color.White.copy(alpha = 0.3f),
                     ),
                     modifier = Modifier
                         .weight(1f)
+                        .semantics { contentDescription = "Seek video" }
                         .padding(horizontal = HavenSpacing.xs),
                 )
                 Text(
-                    text = formatPlaybackTime(progress.durationMs),
+                    text = if (progress.durationMs > 0L) formatPlaybackTime(progress.durationMs) else "--:--",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.75f),
+                    color = Color.White,
                 )
             }
         }

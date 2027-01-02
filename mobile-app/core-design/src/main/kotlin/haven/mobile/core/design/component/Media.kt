@@ -44,6 +44,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import haven.mobile.core.design.HavenSpacing
+import haven.mobile.core.design.MediaControlScrim
+import haven.mobile.core.design.MediaControlAccent
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
@@ -315,12 +317,12 @@ fun FavouriteButton(
         onClick = onToggle,
         modifier = modifier
             .size(48.dp)
-            .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
+            .background(MediaControlScrim, MaterialTheme.shapes.large),
     ) {
         Icon(
             imageVector = if (isFavourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             contentDescription = if (isFavourite) "Remove from favourites" else "Favourite",
-            tint = if (isFavourite) MaterialTheme.colorScheme.error else Color.White,
+            tint = if (isFavourite) MediaControlAccent else Color.White,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -339,7 +341,7 @@ fun ShareButton(
         onClick = onClick,
         modifier = modifier
             .size(48.dp)
-            .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
+            .background(MediaControlScrim, MaterialTheme.shapes.large),
     ) {
         Icon(
             imageVector = Icons.Filled.Share,
@@ -365,7 +367,7 @@ fun UnlockButton(
         onClick = onClick,
         modifier = modifier
             .size(48.dp)
-            .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
+            .background(MediaControlScrim, MaterialTheme.shapes.large),
     ) {
         Icon(
             imageVector = Icons.Filled.Inventory2,
