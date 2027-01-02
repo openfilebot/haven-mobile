@@ -2,7 +2,6 @@ package haven.mobile.feature.onboarding
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -23,7 +23,6 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +46,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Button
@@ -61,30 +62,7 @@ import androidx.compose.foundation.clickable
 import haven.mobile.feature.identity.IdentityAvatar
 import haven.mobile.feature.identity.IdentityViewModel
 
-/**
- * Absences, not features. Every line is something a reader has been trained to expect from an app
- * that gates content, and does not have to give up here.
- */
-private val NEVER_ASKED_FOR = listOf(
-    "An email address",
-    "A password",
-    "A username",
-    "A subscription",
-    "Custody of anything you hold",
-    "Permission to spend",
-)
-
-/**
- * The gate.
- *
- * One job: get a wallet connected, and set expectations before the wallet app takes over. The
- * three assurances are here because the moment of highest anxiety in this product is the first
- * time a wallet asks for a signature — saying "no gas, no transaction, here is what you will
- * see" up front removes the reason to bail out.
- *
- * The hero is the OpenFileBot mark and wordmark from the Juice onboarding design; the
- * assurances below it keep the app's existing left-aligned native structure.
- */
+/** Keep the identity choice distinct from the unlock and messaging steps that follow. */
 @Composable
 fun OnboardingScreen(
     navController: NavController,
@@ -107,45 +85,54 @@ fun OnboardingScreen(
         if (uiState is OnboardingUiState.Connected && xmtpSettled && unlockStep.settled) onNavigate()
     }
 
+    val welcome = welcomeChoices(
+        walletConfigured = viewModel.isWalletConfigured,
+        connecting = uiState is OnboardingUiState.Connecting,
+        connected = uiState is OnboardingUiState.Connected,
+    )
     Column(
         modifier = Modifier
             .fillMaxSize()
             .systemBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = HavenSpacing.xl),
+            .padding(horizontal = 24.dp),
         // Top, not Center: in a scrollable column a Center arrangement can clip
         // the top (hero/title) off-screen on small devices or large fonts,
         // where the content only becomes reachable by scrolling up to a
         // position that does not exist.
         verticalArrangement = Arrangement.Top,
     ) {
-        Spacer(Modifier.height(HavenSpacing.xxxl))
-
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            OpenFileBotMark()
+        Spacer(Modifier.height(32.dp))
+        Surface(
+            modifier = Modifier.align(Alignment.CenterHorizontally).size(72.dp),
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Box(contentAlignment = Alignment.Center) { OpenFileBotMark() }
         }
-
-        Spacer(Modifier.height(HavenSpacing.xl))
-
+        Spacer(Modifier.height(16.dp))
         Text(
-            text = "Meet\nOpenFileBot",
-            style = MaterialTheme.typography.displaySmall,
+            text = "OpenFileBot",
+            style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
         )
-        Spacer(Modifier.height(HavenSpacing.md))
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = "Connect a wallet to see the content it holds the keys to. Everything is " +
-                "decrypted on this device and cached for offline viewing.",
-            style = MaterialTheme.typography.bodyMedium,
+            text = when {
+                welcome == null -> "Finish setting up your library."
+                identityState.identities.isNotEmpty() -> "Continue with a saved identity or add another."
+                else -> "Discover music and video. Save your favourites for offline playback."
+            },
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(24.dp))
 
         if (identityState.identities.isNotEmpty()) {
-            Spacer(Modifier.height(HavenSpacing.lg))
             Text(
                 text = "Your identities on this device",
                 style = HavenTheme.text.overline,
@@ -189,8 +176,26 @@ fun OnboardingScreen(
             }
         }
 
-        // Status first, then the control — the control keeps the same position in every state so
-        // a failed attempt does not move the button out from under the user's thumb.
+        if (welcome != null && welcome.enabled) {
+            if (welcome.showWallet) {
+                Assurance(
+                    icon = Icons.Default.Fingerprint,
+                    title = "A signature, not a payment",
+                    body = "Connect your wallet to prove ownership. Signing in costs nothing and moves no funds.",
+                )
+            }
+            Assurance(
+                icon = Icons.Default.EnhancedEncryption,
+                title = "No wallet app needed",
+                body = "Use this device to create an empty wallet. Its key signs unlocks automatically on this phone. No deposit is needed now.",
+            )
+            Assurance(
+                icon = Icons.Default.CloudOff,
+                title = "Works without a signal",
+                body = "An unlock alone doesn’t download the file. Look for “Ready offline” in your library.",
+            )
+            Spacer(Modifier.height(24.dp))
+        }
         when (val state = uiState) {
             OnboardingUiState.Idle -> Unit
 
@@ -349,146 +354,58 @@ fun OnboardingScreen(
             )
         }
 
-        if (uiState !is OnboardingUiState.Connected) {
-            if (!viewModel.isWalletConfigured) {
-                Spacer(Modifier.height(HavenSpacing.md))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape = MaterialTheme.shapes.medium)
-                        .padding(HavenSpacing.md),
-                ) {
-                    Text(
-                        text = "Wallet connections aren't available in this build of OpenFileBot. " +
-                            "If you received this build from someone, ask them for a configured one — " +
-                            "building it yourself? Set wallet.projectId (see local.properties.example) and rebuild.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                // Filled primary: this is the one action the gate exists for,
-                // and it should read as such at arm's length.
+        if (welcome != null) {
+            val action = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            if (welcome.showWallet) {
                 Button(
                     onClick = { viewModel.connect() },
-                    enabled = uiState !is OnboardingUiState.Connecting,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(30.dp),
+                    enabled = welcome.enabled,
+                    modifier = action,
+                    shape = RoundedCornerShape(50),
                 ) {
-                    Text(
-                        text = if (uiState is OnboardingUiState.Connecting) "Connecting…" else "Connect wallet",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
+                    Text("Connect wallet", style = MaterialTheme.typography.titleMedium)
                 }
-                Spacer(Modifier.height(HavenSpacing.md))
+                Spacer(Modifier.height(4.dp))
+                TextButton(
+                    onClick = { viewModel.connectDevice() },
+                    enabled = welcome.enabled,
+                    modifier = action,
+                ) {
+                    Text("Use this device", color = if (welcome.enabled) MaterialTheme.colorScheme.onSurface else Color.Unspecified)
+                }
+            } else {
+                Button(
+                    onClick = { viewModel.connectDevice() },
+                    enabled = welcome.enabled,
+                    modifier = action,
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text("Use this device", style = MaterialTheme.typography.titleMedium)
+                }
                 Text(
-                    text = "MetaMask, Rainbow, Trust, or any WalletConnect v2 wallet. No gas, no transaction — just a signature.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            // Device identity (haven-wear style): a key created on this phone,
-            // signing unlocks silently — no wallet app needed at all. Gate
-            // tokens must be held by its address, shown after it is created.
-            Spacer(Modifier.height(HavenSpacing.md))
-            OutlinedButton(
-                onClick = { viewModel.connectDevice() },
-                enabled = uiState !is OnboardingUiState.Connecting,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(30.dp),
-            ) {
-                Text("Use this device — no wallet app", style = MaterialTheme.typography.titleSmall)
-            }
-            Text(
-                text = "Creates a key on this phone that signs unlocks silently. It starts empty — " +
-                    "when you tap to open or trade something, we'll show a QR deposit guide and " +
-                    "check the network until the right tokens arrive. No deposit is asked for now.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        Spacer(Modifier.height(HavenSpacing.lg))
-        HorizontalDivider(
-            thickness = HavenSpacing.hairline,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-        Spacer(Modifier.height(HavenSpacing.xl))
-
-        Spacer(Modifier.height(HavenSpacing.xl))
-
-        Assurance(
-            icon = Icons.Default.Fingerprint,
-            title = "A signature, not a payment",
-            body = "OpenFileBot asks your wallet to sign a message proving the address is yours. It costs " +
-                "nothing and moves nothing — like signing your name rather than writing a cheque.",
-        )
-        Assurance(
-            icon = Icons.Default.EnhancedEncryption,
-            title = "Only your device can open it",
-            body = "Content is decrypted here, on this phone. OpenFileBot has no server holding your key " +
-                "and no account holding your library.",
-        )
-        Assurance(
-            icon = Icons.Default.CloudOff,
-            title = "Works without a signal",
-            body = "Anything you have opened stays playable offline until you clear it.",
-        )
-
-        Spacer(Modifier.height(HavenSpacing.lg))
-
-        // The web's "what you are never asked for" list, which is the most effective thing on that
-        // page: every item is an absence a reader has learned to expect from an app like this.
-        Text(
-            text = "What OpenFileBot never asks for",
-            style = HavenTheme.text.overline,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(HavenSpacing.sm))
-        NEVER_ASKED_FOR.forEach { item ->
-            Row(
-                modifier = Modifier.padding(vertical = HavenSpacing.xxs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "—",
-                    style = HavenTheme.text.mono,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(HavenSpacing.sm))
-                Text(
-                    text = item,
+                    text = "External wallet connections aren’t available in this build.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (welcome.enabled) {
+                Spacer(Modifier.height(16.dp))
+                Explain(
+                    question = "Which identity should I use?",
+                    body = "If you already hold access tokens, use the wallet that holds them. " +
+                        "A new device wallet has a different address. For gated items, you’ll need the right tokens at that address. " +
+                        "OpenFileBot can show a deposit QR code when you need it.",
+                )
+                Spacer(Modifier.height(8.dp))
+                Explain(
+                    question = "What stays on this phone?",
+                    body = "Files are decrypted here. Saved unlocks can survive an app restart, but disconnecting the wallet clears its cached unlocks. " +
+                        "You don’t need an email, password or subscription to sign in.",
                 )
             }
         }
-
-        Spacer(Modifier.height(HavenSpacing.lg))
-
-        Explain(
-            question = "What is a wallet, and do I need one?",
-            body = "A wallet is an app that holds a key and signs messages with it. That is all OpenFileBot " +
-                "needs it for — it never asks a wallet to spend anything. If you do not have one, the " +
-                "connect button lists the ones it works with and where to get them.",
-        )
-        Spacer(Modifier.height(HavenSpacing.sm))
-        Explain(
-            question = "Why does a community need me to hold something?",
-            body = "It is how membership works without anyone keeping a list of members. What you hold " +
-                "lives in your wallet, anyone can verify it, and no company can revoke it. Pass it on " +
-                "and you stop being a member, automatically.",
-        )
-
-        Spacer(Modifier.height(HavenSpacing.xxxl))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -580,18 +497,13 @@ private fun ConnectingStatus(viewModel: OnboardingViewModel) {
     }
 }
 
-/**
- * The OpenFileBot robot mark (Juice onboarding design): a violet rounded head with antennae
- * and two calm eyes, over a softer halo stroke. The web original blurs the halo; Canvas has
- * no blur filter, so a wider low-alpha stroke in the halo colour is the native approximation.
- * Geometry is the 150-unit web mark scaled to the 150dp box.
- */
+/** OpenFileBot mark scaled from a 150-unit drawing. */
 @Composable
 private fun OpenFileBotMark(modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     val ink = MaterialTheme.colorScheme.onSurface
     val halo = Color(0xFF53537D)
-    Canvas(modifier = modifier.size(112.dp)) {
+    Canvas(modifier = modifier.size(52.dp)) {
         val unit = size.width / 150f
         val headLeft = 27f * unit
         val headTop = 45f * unit
@@ -662,33 +574,26 @@ private fun Assurance(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = HavenSpacing.md),
+            .semantics(mergeDescendants = true) {}
+            .padding(vertical = 8.dp),
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.size(HavenSpacing.glyph),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-        Spacer(Modifier.width(HavenSpacing.md))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
         Column {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(HavenSpacing.xxs))
             Text(
                 text = body,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
