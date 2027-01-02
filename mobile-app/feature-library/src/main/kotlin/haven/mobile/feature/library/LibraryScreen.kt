@@ -142,7 +142,6 @@ fun LibraryScreen(
 
     val isFeedMode = displayMode == LibraryDisplayMode.FEED
     LaunchedEffect(isFeedMode) { onFeedModeChange(isFeedMode) }
-    BackHandler(enabled = selecting) { viewModel.clearSelection() }
     val filtersActive = (uiState as? LibraryUiState.Ready)?.let { state ->
         state.query.isNotBlank() || state.category != LibraryCategory.ALL ||
             state.offlineOnly || state.favouritesOnly || state.followingOnly
@@ -168,14 +167,26 @@ fun LibraryScreen(
 
     val readyState = uiState as? LibraryUiState.Ready
     val reconnectBanner = identityState.active != null && !identityState.isLive
-    // Chrome is forced visible whenever something on screen needs acting on — a
-    // collapsed header, a banner, or a non-feed state — so the immersive
-    // toggle only ever hides chrome that is safe to hide. The shell's bottom
-    // bar mirrors this effective state (see onChromeEffectiveChange).
-    val forceChromeVisible = headerExpanded || filtersActive ||
-        reconnectBanner || unavailableNotice != null ||
-        readyState?.refreshError != null || readyState == null
-    val effectiveChromeVisible = chromeVisible || forceChromeVisible
+    // Only a mounted pager has a tap surface to restore hidden controls.
+    val navigation = libraryNavigation(
+        feed = isFeedMode,
+        ready = readyState != null,
+        hasMedia = readyState != null && readyState.totalCount > 0 && readyState.items.isNotEmpty(),
+        selecting = selecting,
+        expanded = headerExpanded,
+        needsControls = filtersActive || reconnectBanner || unavailableNotice != null ||
+            readyState?.refreshError != null,
+        chromeRequested = chromeVisible,
+    )
+    val effectiveChromeVisible = navigation.showChrome
+    BackHandler(enabled = navigation.back != LibraryBack.Delegate) {
+        when (navigation.back) {
+            LibraryBack.ClearSelection -> viewModel.clearSelection()
+            LibraryBack.CollapseFilters -> headerExpanded = false
+            LibraryBack.ShowControls -> onChromeShow()
+            LibraryBack.Delegate -> Unit
+        }
+    }
     LaunchedEffect(effectiveChromeVisible) { onChromeEffectiveChange(effectiveChromeVisible) }
 
     Box(modifier = Modifier.fillMaxSize()) {
