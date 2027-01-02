@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,7 +63,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import haven.mobile.core.design.HavenSpacing
-import haven.mobile.core.design.HavenTheme
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import haven.mobile.core.design.component.EmptyState
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.LockedMediaCard
@@ -456,9 +459,10 @@ private fun SelectionActionBar(
             FilledTonalButton(
                 onClick = onUnlockKeys,
                 enabled = selectedCount > 0 && !busy,
+                contentPadding = PaddingValues(horizontal = HavenSpacing.sm, vertical = HavenSpacing.sm),
                 modifier = Modifier
                     .weight(1f)
-                    .height(HavenSpacing.touchTarget),
+                    .heightIn(min = HavenSpacing.touchTarget),
             ) {
                 Icon(
                     imageVector = Icons.Default.LockOpen,
@@ -466,14 +470,15 @@ private fun SelectionActionBar(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(HavenSpacing.xs))
-                Text("Unlock keys", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Unlock keys")
             }
             Button(
                 onClick = onSaveOffline,
                 enabled = selectedCount > 0 && !busy,
+                contentPadding = PaddingValues(horizontal = HavenSpacing.sm, vertical = HavenSpacing.sm),
                 modifier = Modifier
                     .weight(1f)
-                    .height(HavenSpacing.touchTarget),
+                    .heightIn(min = HavenSpacing.touchTarget),
             ) {
                 Icon(
                     imageVector = Icons.Default.CloudDownload,
@@ -481,7 +486,7 @@ private fun SelectionActionBar(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(HavenSpacing.xs))
-                Text("Save offline", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Save offline")
             }
         }
     }
@@ -507,10 +512,17 @@ private fun BatchPackBanner(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${state.phase} (${state.completed}/${state.total})",
+                            text = state.progressHeadline(),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
+                        if (state.failed > 0) {
+                            Text(
+                                text = "${state.completed - state.failed} saved · ${state.failed} failed",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         state.currentTitle?.let { title ->
                             Text(
                                 text = title,
@@ -547,20 +559,11 @@ private fun BatchPackBanner(
         }
 
         is BatchPackState.Finished -> {
-            val actionWord = if (state.intent == OfflinePackIntent.STAGE_OFFLINE) {
-                "saved offline"
-            } else {
-                "unlocked"
-            }
-            val headline = when {
-                state.failed == 0 && state.succeeded == 1 -> "1 item $actionWord"
-                state.failed == 0 -> "${state.succeeded} items $actionWord"
-                state.succeeded == 0 -> "Couldn't complete batch (${state.failed} failed)"
-                else -> "${state.succeeded} $actionWord \u00b7 ${state.failed} failed"
-            }
+            val headline = state.resultHeadline()
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
                     .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.xs),
                 shape = MaterialTheme.shapes.small,
                 color = if (state.failed > 0 && state.succeeded == 0) {
@@ -590,13 +593,13 @@ private fun BatchPackBanner(
                         state.firstError?.let { err ->
                             Text(
                                 text = err,
-                                style = HavenTheme.text.monoSmall,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = if (state.failed > 0 && state.succeeded == 0) {
                                     MaterialTheme.colorScheme.onErrorContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }

@@ -71,6 +71,8 @@ sealed interface BatchPackState {
         val completed: Int,
         val total: Int,
         val currentTitle: String? = null,
+        /** During file staging, completed includes both saved and failed items. */
+        val failed: Int = 0,
     ) : BatchPackState
 
     /** Terminal summary notice shown in the Archive Shelf header. */

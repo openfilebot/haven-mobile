@@ -248,21 +248,19 @@ class OfflinePackEngine @Inject constructor(
 
         for (item in stageTargets) {
             currentCoroutineContext().ensureActive()
+            onProgress(
+                savingProgress(
+                    title = item.title,
+                    saved = stagedDone,
+                    failed = failedErrors.size,
+                    total = eligible.size,
+                ),
+            )
             val piece = item.pieceRef
             if (piece == null) {
                 failedErrors[item.id] = "\u201c${item.title}\u201d has no stored content reference."
                 continue
             }
-
-            onProgress(
-                BatchPackState.Running(
-                    intent = plan.intent,
-                    phase = "Saving offline\u2026",
-                    completed = stagedDone,
-                    total = stageTargets.size,
-                    currentTitle = item.title,
-                ),
-            )
 
             val existing = (if (keepUnlocked) unlockedStore.find(piece.pieceCid) else null)
                 ?: plaintextSpool.find(piece.pieceCid)
