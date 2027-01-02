@@ -5,6 +5,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -131,7 +137,6 @@ import haven.mobile.core.design.component.ARTWORK_CARD_TARGET_PX
 import haven.mobile.core.design.component.FavouriteButton
 import haven.mobile.core.design.component.KeyStatusChip
 import haven.mobile.core.design.component.MediaKindGlyph
-import haven.mobile.core.design.component.ShareButton
 import haven.mobile.core.design.component.label
 import haven.mobile.core.design.component.rememberArtworkVisual
 import haven.mobile.core.design.component.summaryLine
@@ -735,34 +740,39 @@ private fun FeedPage(
             }
         }
 
-        if (chromeVisible) {
-            // Pure-media mode: none of this renders while chrome is hidden, and the
-            // feed extends under where the top/bottom shell bars float, so the meta
-            // and rail clear the sections bar instead of sitting behind it.
-            FeedMetaOverlay(
-                item = ready?.item ?: item,
-                showText = !isAudioPage && (!item.feedLocked ||
-                    content is ContentState.Ready || content is ContentState.Streaming),
-                // Title hugs the bottom stack: directly above the slim seekbar row on
-                // video (row height + gap), or just above the sections bar otherwise.
-                bottomInset = (if (liveVideo) 56.dp else HavenSpacing.lg) + navClearance,
-                attestation = ready?.attestation,
-                following = item.owner.lowercase() in followedOwners,
-                showFollow = walletAddress != null && !item.owner.equals(walletAddress, ignoreCase = true),
-                onToggleFollow = { viewModel.toggleFollow(item.owner) },
-            )
-            FeedRail(
-                item = ready?.item ?: item,
-                onToggleFavourite = { viewModel.toggleFavourite(ready?.item ?: item) },
-                onShare = { shareMedia(context, item) },
-                onDetails = { onOpenDetails(item) },
-                onToggleFilters = onToggleFilters,
-                filtersHighlighted = filtersHighlighted,
-                onOpenShelf = onOpenShelf,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(bottom = navClearance),
-            )
+        // Fade controls back in, but remove hit targets immediately on entering immersive mode.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(tween(150)),
+            exit = ExitTransition.None,
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                FeedMetaOverlay(
+                    item = ready?.item ?: item,
+                    onDetails = { onOpenDetails(item) },
+                    showText = !isAudioPage && (!item.feedLocked ||
+                        content is ContentState.Ready || content is ContentState.Streaming),
+                    // Title hugs the bottom stack: directly above the slim seekbar row on
+                    // video (row height + gap), or just above the sections bar otherwise.
+                    bottomInset = (if (liveVideo) 56.dp else HavenSpacing.lg) + navClearance,
+                    attestation = ready?.attestation,
+                    following = item.owner.lowercase() in followedOwners,
+                    showFollow = walletAddress != null && !item.owner.equals(walletAddress, ignoreCase = true),
+                    onToggleFollow = { viewModel.toggleFollow(item.owner) },
+                )
+                FeedRail(
+                    item = ready?.item ?: item,
+                    onToggleFavourite = { viewModel.toggleFavourite(ready?.item ?: item) },
+                    onShare = { shareMedia(context, item) },
+                    onDetails = { onOpenDetails(item) },
+                    onToggleFilters = onToggleFilters,
+                    filtersHighlighted = filtersHighlighted,
+                    onOpenShelf = onOpenShelf,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = navClearance),
+                )
+            }
         }
     }
 }
@@ -946,6 +956,7 @@ private fun LockedFeedPage(kind: MediaKind, onTrade: (() -> Unit)?) {
 @Composable
 private fun FeedMetaOverlay(
     item: MediaItem,
+    onDetails: () -> Unit,
     showText: Boolean,
     bottomInset: androidx.compose.ui.unit.Dp,
     attestation: AttestationState? = null,
@@ -977,6 +988,7 @@ private fun FeedMetaOverlay(
         ) {
             Text(
                 text = item.title,
+                modifier = Modifier.clickable(onClickLabel = "Open details", role = Role.Button, onClick = onDetails),
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 maxLines = 2,
@@ -1054,28 +1066,71 @@ private fun FeedRail(
     filtersHighlighted: Boolean = false,
     onOpenShelf: (() -> Unit)? = null,
 ) {
-    Column(
-        modifier = modifier.padding(end = HavenSpacing.sm, bottom = HavenSpacing.lg),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(HavenSpacing.md),
-    ) {
-        FavouriteButton(isFavourite = item.isFavourite, onToggle = onToggleFavourite)
-        ShareButton(onClick = onShare)
-        RailIconButton("Details", onDetails) {
-            Icon(Icons.Default.Info, null, Modifier.size(22.dp), tint = Color.White)
+    var expanded by remember(item.id) { mutableStateOf(false) }
+    val gap = HavenSpacing.sm
+    BoxWithConstraints(modifier.padding(end = gap, bottom = HavenSpacing.lg)) {
+        val plan = remember(maxHeight, onOpenShelf != null) {
+            feedRailPlan(maxHeight.value, HavenSpacing.touchTarget.value, gap.value, onOpenShelf != null)
         }
-        RailIconButton(
-            if (filtersHighlighted) "Toggle search and filters, highlighted" else "Toggle search and filters",
-            onToggleFilters,
+        val favourite = if (item.isFavourite) "Remove from favourites" else "Favourite"
+        val filters = if (filtersHighlighted) "Search and filters, highlighted" else "Search and filters"
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(gap),
         ) {
-            Icon(
-                Icons.Default.FilterList, null, Modifier.size(22.dp),
-                tint = if (filtersHighlighted) MediaControlAccent else Color.White,
-            )
-        }
-        if (onOpenShelf != null) {
-            RailIconButton("Browse archive shelf", onOpenShelf) {
-                Icon(Icons.Default.GridView, null, Modifier.size(22.dp), tint = Color.White)
+            if (plan.showFavourite) {
+                FavouriteButton(item.isFavourite, onToggleFavourite, Modifier.clip(CircleShape))
+            }
+            if (plan.showFilters) {
+                RailIconButton(filters, onToggleFilters) {
+                    Icon(
+                        Icons.Default.FilterList, null, Modifier.size(22.dp),
+                        tint = if (filtersHighlighted) MediaControlAccent else Color.White,
+                    )
+                }
+            }
+            Box {
+                val highlight = !plan.showFilters && filtersHighlighted
+                RailIconButton(if (highlight) "More actions, filters highlighted" else "More actions", { expanded = true }) {
+                    Icon(
+                        Icons.Default.MoreVert, null, Modifier.size(22.dp),
+                        tint = if (highlight) MediaControlAccent else Color.White,
+                    )
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    plan.menu.forEach { action ->
+                        val label = when (action) {
+                            FeedAction.DETAILS -> "Details"
+                            FeedAction.SHARE -> "Share"
+                            FeedAction.SHELF -> "Browse archive shelf"
+                            FeedAction.FILTERS -> filters
+                            FeedAction.FAVOURITE -> favourite
+                        }
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            leadingIcon = {
+                                val icon = when (action) {
+                                    FeedAction.DETAILS -> Icons.Default.Info
+                                    FeedAction.SHARE -> Icons.Default.Share
+                                    FeedAction.SHELF -> Icons.Default.GridView
+                                    FeedAction.FILTERS -> Icons.Default.FilterList
+                                    FeedAction.FAVOURITE -> Icons.Default.Favorite
+                                }
+                                Icon(icon, null)
+                            },
+                            onClick = {
+                                expanded = false
+                                when (action) {
+                                    FeedAction.DETAILS -> onDetails()
+                                    FeedAction.SHARE -> onShare()
+                                    FeedAction.SHELF -> onOpenShelf?.invoke()
+                                    FeedAction.FILTERS -> onToggleFilters()
+                                    FeedAction.FAVOURITE -> onToggleFavourite()
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -1137,6 +1192,7 @@ private fun RailIconButton(
  * anywhere, including mid-video.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FeedVideoStage(
     file: File? = null,
@@ -1326,10 +1382,11 @@ private fun FeedVideoStage(
             val remaining = sleepDeadlineMs?.let {
                 sleepRemainingMinutes(it, System.currentTimeMillis())
             }
-            // Measured spacing keeps scaled text from colliding with the next control.
-            Column(
+            // Keep the image clear below the top edge; scaled speed and timer labels can wrap.
+            FlowRow(
                 modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(HavenSpacing.md),
-                verticalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
             ) {
                 PlaybackPill(
                     if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
