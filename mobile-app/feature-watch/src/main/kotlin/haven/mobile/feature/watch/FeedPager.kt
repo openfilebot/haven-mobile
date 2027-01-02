@@ -114,6 +114,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1488,13 +1490,7 @@ private fun FeedVideoStage(
     }
 }
 
-/**
- * Audio page in the swipe library: takes full advantage of the vertical screen real estate with
- * a prominent square cover over an ambient dominant-color wash, album title and artist,
- * waveform scrubbing, transport controls, and a compact non-scrolling preview of up to
- * 4 tracks windowed around the active track (with a button to open the full scrollable track list
- * in the details sheet). Avoiding an inner scroll container keeps vertical swipes smooth anywhere
- * on the page for the enclosing [VerticalPager].
+/** Keep the active chapter visible without assigning a fixed share of the page to the queue.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -1557,32 +1553,33 @@ private fun FeedAudioStage(
         ?: if (matchesItem) playerMeta?.artist?.toString()?.takeIf { it.isNotBlank() } else null
     val useQueue = playQueue.isNotEmpty()
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(ground),
+            .background(ground)
+            .statusBarsPadding()
+            .padding(top = HavenSpacing.sm, bottom = navClearance, end = railClearance - HavenSpacing.gutter),
     ) {
+        val scale = LocalDensity.current.fontScale
+        val layout = remember(maxHeight, maxWidth, scale, chapters.size, currentChapter) {
+            audioFeedLayout(maxHeight.value, maxWidth.value, scale, chapters.size, currentChapter)
+        }
+        // A safety net for split screen and large type. With no overflow the pager owns vertical drags.
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(top = HavenSpacing.lg, bottom = navClearance),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            // Prominent square album artwork, sized to leave generous room for the inline
-            // track list when chapters exist and filling out heroically for single tracks.
             AudioArtwork(
                 artwork = visual?.bitmap,
                 playerArt = controller,
                 itemId = item.id,
-                modifier = Modifier.size(if (hasChapters) 172.dp else 256.dp),
+                modifier = Modifier.size(layout.coverDp.dp),
             )
 
             Spacer(Modifier.height(HavenSpacing.md))
 
-            // Album title and artist only. Which track is playing is shown by
-            // the highlighted row in the track list below, not repeated here,
-            // and there is no kind overline: the cover already says it.
+            // When only the full-list link fits, name the playing chapter here.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1590,7 +1587,7 @@ private fun FeedAudioStage(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = item.title,
+                    text = if (layout.count == 0) activeChapter?.title ?: item.title else item.title,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1659,130 +1656,87 @@ private fun FeedAudioStage(
             )
 
             if (hasChapters) {
-                val windowStart = if (chapters.size <= TRACK_PREVIEW_LIMIT) {
-                    0
-                } else {
-                    val anchor = if (currentChapter >= 0) currentChapter else 0
-                    (anchor - 1).coerceIn(0, chapters.size - TRACK_PREVIEW_LIMIT)
-                }
-                val previewEnd = (windowStart + TRACK_PREVIEW_LIMIT).coerceAtMost(chapters.size)
-                val previewChapters = chapters.subList(windowStart, previewEnd)
-
+                val windowStart = layout.start
+                val previewChapters = chapters.subList(windowStart, windowStart + layout.count)
                 Spacer(Modifier.height(HavenSpacing.xs))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = HavenSpacing.gutter, end = railClearance),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
-                    border = BorderStroke(
-                        HavenSpacing.hairline,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xs),
-                    ) {
-                        // No "Tracks" header: numbered rows in a card
-                        // need no caption, and the page is already dense.
-                        previewChapters.forEachIndexed { localIndex, chapter ->
-                            val originalIndex = windowStart + localIndex
-                            val current = originalIndex == currentChapter
-                            val trackNum = chapter.trackNumber ?: (originalIndex + 1)
-                            val durationMs = chapter.endMs?.takeIf { it > chapter.startMs }?.let { it - chapter.startMs }
-                                ?: chapters.getOrNull(originalIndex + 1)?.startMs?.takeIf { it > chapter.startMs }?.let { it - chapter.startMs }
-                            val trailingTime = if (durationMs != null) {
-                                formatPlaybackTime(durationMs)
-                            } else {
-                                formatPlaybackTime(chapter.startMs)
-                            }
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.small)
-                                    .clickable {
-                                        val c = controller
-                                        val queueIndex = playQueue.indexOfFirst {
-                                            it.albumId == item.id && it.chapterIndex == originalIndex
-                                        }
-                                        if (c != null && useQueue && queueIndex >= 0) {
-                                            c.seekTo(queueIndex, 0L)
-                                        } else {
-                                            c?.seekTo(chapter.startMs)
-                                        }
-                                    },
-                                shape = MaterialTheme.shapes.small,
-                                color = if (current) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                } else {
-                                    Color.Transparent
-                                },
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = HavenSpacing.sm, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = trackNum.toString(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (current) FontWeight.Bold else null,
-                                        color = if (current) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.width(24.dp),
-                                    )
-                                    Spacer(Modifier.width(HavenSpacing.xs))
-                                    Text(
-                                        text = chapter.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (current) FontWeight.SemiBold else null,
-                                        color = if (current) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(Modifier.width(HavenSpacing.sm))
-                                    Text(
-                                        text = trailingTime,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (current) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                            }
+                Column(Modifier.fillMaxWidth().padding(horizontal = HavenSpacing.gutter)) {
+                    previewChapters.forEachIndexed { localIndex, chapter ->
+                        val originalIndex = windowStart + localIndex
+                        val current = originalIndex == currentChapter
+                        val trackNum = chapter.trackNumber ?: (originalIndex + 1)
+                        val durationMs = chapter.endMs?.takeIf { it > chapter.startMs }?.let { it - chapter.startMs }
+                            ?: chapters.getOrNull(originalIndex + 1)?.startMs?.takeIf { it > chapter.startMs }?.let { it - chapter.startMs }
+                        val trailingTime = if (durationMs != null) {
+                            formatPlaybackTime(durationMs)
+                        } else {
+                            formatPlaybackTime(chapter.startMs)
                         }
-                        if (chapters.size > TRACK_PREVIEW_LIMIT) {
-                            TextButton(
-                                onClick = onOpenTracks,
-                                modifier = Modifier.align(Alignment.End),
-                            ) {
-                                Text(
-                                    text = "Show all ${chapters.size} tracks",
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = HavenSpacing.touchTarget)
+                                .semantics { selected = current }
+                                .clickable(role = Role.Button, onClickLabel = "Play track") {
+                                    val c = controller
+                                    val queueIndex = playQueue.indexOfFirst {
+                                        it.albumId == item.id && it.chapterIndex == originalIndex
+                                    }
+                                    if (c != null && useQueue && queueIndex >= 0) {
+                                        c.seekTo(queueIndex, 0L)
+                                    } else {
+                                        c?.seekTo(chapter.startMs)
+                                    }
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = trackNum.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (current) FontWeight.Bold else null,
+                                color = if (current) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.sizeIn(minWidth = 24.dp),
+                            )
+                            Spacer(Modifier.width(HavenSpacing.xs))
+                            Text(
+                                text = chapter.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (current) FontWeight.SemiBold else null,
+                                color = if (current) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(HavenSpacing.sm))
+                            Text(
+                                text = trailingTime,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (current) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                    if (layout.count < chapters.size) {
+                        TextButton(
+                            onClick = onOpenTracks,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = HavenSpacing.touchTarget),
+                        ) {
+                            Text("All ${chapters.size} tracks", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
             }
-
-            Spacer(Modifier.weight(1f))
-            // No "Swipe for next" hint: the pager teaches itself on the
-            // first swipe, and a permanent caption at the foot of every
-            // song is exactly the layer this page does not need.
         }
     }
 }
@@ -2287,7 +2241,6 @@ private fun FeedDetailsSheet(
 }
 
 private const val POSTER_ARTWORK_PX = 1024
-private const val TRACK_PREVIEW_LIMIT = 4
 
 /** Double-tap seek deltas for the feed video stage: asymmetric podcast-style. */
 private const val SEEK_FORWARD_MS = 60_000L

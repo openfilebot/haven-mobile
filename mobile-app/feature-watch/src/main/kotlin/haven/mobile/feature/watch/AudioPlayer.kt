@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -590,70 +593,74 @@ internal fun TransportControls(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        SecondaryControl(
-            icon = Icons.Default.SkipPrevious,
-            description = "Previous track",
-            enabled = enabled,
-            onClick = onPrevious,
-        )
-        Spacer(Modifier.width(HavenSpacing.sm))
-        SecondaryControl(
-            icon = Icons.Default.Replay10,
-            description = "Rewind 10 seconds",
-            enabled = enabled,
-            onClick = onReplay,
-        )
-
-        Spacer(Modifier.width(HavenSpacing.lg))
-
-        FilledIconButton(
-            onClick = onToggle,
-            enabled = enabled && !isBuffering,
-            shape = CircleShape,
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-            modifier = Modifier.size(PLAY_BUTTON_SIZE),
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Spend spare width on gaps before shrinking any button. Very narrow windows can pan.
+        val gap = ((maxWidth - PLAY_BUTTON_SIZE - HavenSpacing.touchTarget * 4) / 6).coerceIn(0.dp, HavenSpacing.sm)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            if (isBuffering) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .size(28.dp)
-                        // While buffering the labelled Play/Pause icon is replaced
-                        // by this spinner - name the state for assistive tech.
-                        .semantics { contentDescription = "Buffering" },
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 3.dp,
-                )
-            } else {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(34.dp),
-                )
-            }
-        }
+            SecondaryControl(
+                icon = Icons.Default.SkipPrevious,
+                description = "Previous track",
+                enabled = enabled,
+                onClick = onPrevious,
+            )
+            Spacer(Modifier.width(gap))
+            SecondaryControl(
+                icon = Icons.Default.Replay10,
+                description = "Rewind 10 seconds",
+                enabled = enabled,
+                onClick = onReplay,
+            )
 
-        Spacer(Modifier.width(HavenSpacing.lg))
-        SecondaryControl(
-            icon = Icons.Default.Forward10,
-            description = "Forward 10 seconds",
-            enabled = enabled,
-            onClick = onForward,
-        )
-        Spacer(Modifier.width(HavenSpacing.sm))
-        SecondaryControl(
-            icon = Icons.Default.SkipNext,
-            description = "Next track",
-            enabled = enabled,
-            onClick = onNext,
-        )
+            Spacer(Modifier.width(gap * 2))
+
+            FilledIconButton(
+                onClick = onToggle,
+                enabled = enabled && !isBuffering,
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier.size(PLAY_BUTTON_SIZE),
+            ) {
+                if (isBuffering) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(28.dp)
+                            // While buffering the labelled Play/Pause icon is replaced
+                            // by this spinner - name the state for assistive tech.
+                            .semantics { contentDescription = "Buffering" },
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 3.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(gap * 2))
+            SecondaryControl(
+                icon = Icons.Default.Forward10,
+                description = "Forward 10 seconds",
+                enabled = enabled,
+                onClick = onForward,
+            )
+            Spacer(Modifier.width(gap))
+            SecondaryControl(
+                icon = Icons.Default.SkipNext,
+                description = "Next track",
+                enabled = enabled,
+                onClick = onNext,
+            )
+        }
     }
 }
 
