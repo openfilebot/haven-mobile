@@ -1,7 +1,12 @@
 package haven.mobile.feature.watch
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +49,7 @@ import kotlinx.coroutines.launch
  * swap flow through the connected wallet, each step a wallet confirmation.
  * Buys spend native ETH (the pool settles natively); sells receive native ETH.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TradePanel(
     wallet: WalletSession,
@@ -151,7 +157,7 @@ fun TradePanel(
 
     val selectable = TradingChains.selectableChains(enabledChains)
     val spendDecimals = if (isBuy) 18 else tokenDecimals
-    val outSymbol = if (isBuy) tokenSymbol else "ETH"
+    val units = tradeUnits(isBuy, tokenSymbol)
     val outDecimals = if (isBuy) tokenDecimals else 18
     val balanceSnapshot = spendBalance
     val insufficient = balanceSnapshot != null && amount != null && amount > balanceSnapshot
@@ -163,63 +169,43 @@ fun TradePanel(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = "Trade on ${chain.label}",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            text = "Network · ${chain.label}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(HavenSpacing.sm))
-        Row {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm)) {
             selectable.forEach { option ->
                 FilterChip(
                     selected = option == chain,
                     onClick = { chain = option },
                     label = { Text(option.label) },
                 )
-                Spacer(Modifier.width(HavenSpacing.sm))
             }
         }
-        Spacer(Modifier.height(HavenSpacing.sm))
-        Row {
+        HorizontalDivider()
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm)) {
             FilterChip(selected = isBuy, onClick = { isBuy = true }, label = { Text("Buy") })
-            Spacer(Modifier.width(HavenSpacing.sm))
             FilterChip(selected = !isBuy, onClick = { isBuy = false }, label = { Text("Sell") })
-            Spacer(Modifier.width(HavenSpacing.sm))
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
-                label = { Text(if (isBuy) "ETH amount" else "Token amount") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.weight(1f),
-            )
         }
-        Spacer(Modifier.height(HavenSpacing.sm))
-        Row {
-            Text(
-                text = "Slippage",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(HavenSpacing.sm))
-            listOf(50 to "0.5%", 100 to "1%", 300 to "3%").forEach { (bps, label) ->
-                FilterChip(
-                    selected = slippageBps == bps,
-                    onClick = { slippageBps = bps },
-                    label = { Text(label) },
-                )
-                Spacer(Modifier.width(HavenSpacing.sm))
-            }
-        }
+        Spacer(Modifier.height(HavenSpacing.xs))
+        OutlinedTextField(
+            value = amountText,
+            onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+            label = { Text("You pay · ${units.pay}") },
+            textStyle = MaterialTheme.typography.titleLarge,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+        )
         spendBalance?.let { balance ->
             Spacer(Modifier.height(HavenSpacing.xs))
             Text(
-                text = "Balance: ${HavenTrade.formatAmount(balance, spendDecimals)} " +
-                    if (isBuy) "ETH" else tokenSymbol,
+                text = "Balance: ${HavenTrade.formatAmount(balance, spendDecimals)} ${units.pay}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(HavenSpacing.xs))
-            Row {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(HavenSpacing.xs)) {
                 listOf(25, 50, 75, 100).forEach { pct ->
                     FilterChip(
                         selected = false,
@@ -235,7 +221,6 @@ fun TradePanel(
                         },
                         label = { Text(if (pct == 100) "Max" else "$pct%") },
                     )
-                    Spacer(Modifier.width(HavenSpacing.xs))
                 }
             }
             if (isBuy) {
@@ -268,29 +253,49 @@ fun TradePanel(
             }
         }
         Spacer(Modifier.height(HavenSpacing.sm))
+        Text(
+            text = "Slippage tolerance",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm)) {
+            listOf(50 to "0.5%", 100 to "1%", 300 to "3%").forEach { (bps, label) ->
+                FilterChip(
+                    selected = slippageBps == bps,
+                    onClick = { slippageBps = bps },
+                    label = { Text(label) },
+                )
+            }
+        }
+        HorizontalDivider()
+        Spacer(Modifier.height(HavenSpacing.sm))
+        val currentQuote = quote
         when {
-            quoting -> Text(
-                text = "Quoting…",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             leavesNoGas -> Text(
-                text = "That spends your whole balance — the swap still needs gas from it. " +
-                    "Use Max (it keeps ${HavenTrade.formatAmount(DepositGuide.GAS_RESERVE_WEI, 18)} ETH back) or lower the amount.",
-                style = MaterialTheme.typography.bodySmall,
+                text = "Leave ETH for gas. Use Max to reserve ${HavenTrade.formatAmount(DepositGuide.GAS_RESERVE_WEI, 18)} ETH.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
             insufficient -> Text(
-                text = "Not enough on ${chain.label} yet. Send ETH (or switch chain above) — your balance refreshes automatically here, no need to leave.",
-                style = MaterialTheme.typography.bodySmall,
+                text = units.shortfall(chain.label),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
-            quote != null -> Column {
+            quoting -> Text("Getting an estimate…", style = MaterialTheme.typography.bodyMedium)
+            currentQuote != null -> Column(verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs)) {
                 Text(
-                    text = "≈ ${HavenTrade.formatAmount(quote!!.amountOut, outDecimals)} $outSymbol " +
-                        "(min ${HavenTrade.formatAmount(quote!!.minAmountOut, outDecimals)} after slippage)",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "You receive (estimated) · ${units.receive}",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = HavenTrade.formatUnitsExact(currentQuote.amountOut, outDecimals),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Minimum after slippage: ${HavenTrade.formatUnitsExact(currentQuote.minAmountOut, outDecimals)} ${units.receive}",
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
                     text = QuoteFreshness.label(quoteAtMs, quoteNowMs),
@@ -302,10 +307,18 @@ fun TradePanel(
                     },
                 )
             }
-            amount != null -> Text(
-                text = quoteFailureMessage(chain.label),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+            amount != null -> {
+                Text(
+                    text = quoteFailureMessage(chain.label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = { quoteNonce++ }, enabled = !busy) { Text("Retry quote") }
+            }
+            else -> Text(
+                text = "Enter an amount to see a quote. A quote doesn’t submit a trade.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Spacer(Modifier.height(HavenSpacing.sm))
@@ -359,7 +372,7 @@ fun TradePanel(
             },
             enabled = amount != null && quote != null && quoteState == QuoteFreshness.State.FRESH &&
                 !insufficient && !leavesNoGas && !busy && !quoting,
-            modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
+            modifier = Modifier.fillMaxWidth().heightIn(min = HavenSpacing.touchTarget),
         ) {
             if (busy) {
                 CircularProgressIndicator(modifier = Modifier.size(HavenSpacing.md))
